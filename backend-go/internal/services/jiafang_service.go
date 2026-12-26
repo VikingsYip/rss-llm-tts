@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 type JiafangService struct {
 	db         *gorm.DB
 	llm        *LLMService
+	imageLLM   *ImageLLMService
 	wechat     *WeChatMPService
 	uploadPath string
 }
@@ -29,6 +31,7 @@ func NewJiafangService(db *gorm.DB, llm *LLMService, wechat *WeChatMPService, up
 	return &JiafangService{
 		db:         db,
 		llm:        llm,
+		imageLLM:   NewImageLLMService(db),
 		wechat:     wechat,
 		uploadPath: uploadPath,
 	}
@@ -383,6 +386,16 @@ func (s *JiafangService) PublishItem(reportID uint, index int, form string) (str
 		}
 	}
 
+	// 文中两张图：引用系统设置中的图片生成模型，生成后上传微信正文图床
+	// 图片模型未配置或调用失败时降级为无图正文，不阻断推文推送
+	inlineURLs, inlineErr := s.generateInlineImageURLs(item, title)
+	if inlineErr != nil {
+		log.Warn().Err(inlineErr).Str("title", title).Msg("甲方视觉：文中图生成失败，已降级为无图正文")
+	} else if len(inlineURLs) > 0 {
+		htmlContent = insertInlineImagesIntoHTML(htmlContent, inlineURLs)
+		log.Info().Int("count", len(inlineURLs)).Str("title", title).Msg("甲方视觉：文中图已插入推文正文")
+	}
+
 	// 生成封面图
 	coverDir := filepath.Join(s.uploadPath, "covers")
 	if err := os.MkdirAll(coverDir, 0755); err != nil {
@@ -591,6 +604,103 @@ type JiafangArticleResult struct {
 type JiafangMonologueResult struct {
 	Title string `json:"title"`
 	Text  string `json:"text"`
+}
+
+// generateInlineImageURLs 使用系统设置中的图片生成模型生成两张文中图，并上传微信正文图床
+func (s *JiafangService) generateInlineImageURLs(item *TopicItem, title string) ([]string, error) {
+	cfg, err := s.imageLLM.LoadConfig()
+	if err != nil {
+		return nil, err
+	}
+	if cfg.APIURL == "" || cfg.Model == "" {
+		log.Info().Msg("甲方视觉：未配置图片生成模型，跳过文中图")
+		return nil, nil
+	}
+
+	angle := item.Angle
+	if angle == "" {
+		angle = title
+	}
+	summary := []rune(item.Summary)
+	if len(summary) > 260 {
+		summary = append(summary[:260], []rune("...")...)
+	}
+
+	prompts := []string{
+		fmt.Sprintf(`"甲方视觉"公众号商业评论信息图，深蓝(#10203a)与金色(#c9a84c)品牌配色，横版构图，简洁现代、无人物肖像、无水印、无杂乱装饰。主题：争议焦点对照。文章标题：%s。甲方切入角度：%s。用左右两栏对照呈现"行业热闹"与"甲方要算的账"，少量中文关键词，留白充足，文字大而清晰，不要长段落。`, title, angle),
+		fmt.Sprintf(`"甲方视觉"公众号商业评论信息图，深蓝(#10203a)与金色(#c9a84c)品牌配色，横版构图，简洁现代、无人物肖像、无水印、无杂乱装饰。主题：甲方落地路径。文章标题：%s。核心背景：%s。用三步流程箭头呈现"商业逻辑 → 组织与流程 → 谁负责执行"，少量中文关键词，留白充足，文字大而清晰，不要长段落。`, title, string(summary)),
+	}
+
+	inlineDir := filepath.Join(s.uploadPath, "inline")
+	if err := os.MkdirAll(inlineDir, 0755); err != nil {
+		return nil, fmt.Errorf("创建文中图目录失败: %v", err)
+	}
+
+	urls := make([]string, 0, len(prompts))
+	for i, prompt := range prompts {
+		imgData, ext, err := s.imageLLM.GenerateImage(cfg, prompt, "1024x1024")
+		if err != nil {
+			return nil, fmt.Errorf("第 %d 张文中图生成失败（模型 %s，地址 %s）: %v", i+1, cfg.Model, cfg.APIURL, err)
+		}
+		localPath := filepath.Join(inlineDir, fmt.Sprintf("jiafang_inline_%d_%d.%s", time.Now().Unix(), i+1, ext))
+		if err := os.WriteFile(localPath, imgData, 0644); err != nil {
+			log.Warn().Err(err).Str("path", localPath).Msg("甲方视觉：文中图本地留档失败")
+		}
+		imgURL, err := s.wechat.UploadContentImage(imgData, ext)
+		if err != nil {
+			return nil, fmt.Errorf("第 %d 张文中图上传微信图床失败: %v", i+1, err)
+		}
+		urls = append(urls, imgURL)
+	}
+	return urls, nil
+}
+
+// insertInlineImagesIntoHTML 把文中图均匀插入正文（约 20% 与 60% 处），不破坏既有排版
+func insertInlineImagesIntoHTML(content string, urls []string) string {
+	if len(urls) == 0 {
+		return content
+	}
+	positions := make([]int, 0, 32)
+	for _, tag := range []string{"</p>", "</div>"} {
+		offset := 0
+		for {
+			idx := strings.Index(content[offset:], tag)
+			if idx < 0 {
+				break
+			}
+			positions = append(positions, offset+idx+len(tag))
+			offset += idx + len(tag)
+		}
+	}
+	sort.Ints(positions)
+	// 去重
+	unique := positions[:0]
+	for _, p := range positions {
+		if len(unique) == 0 || p > unique[len(unique)-1] {
+			unique = append(unique, p)
+		}
+	}
+	positions = unique
+
+	ratios := []float64{0.2, 0.6}
+	for i := len(urls) - 1; i >= 0; i-- {
+		ratio := 0.6
+		if i < len(ratios) {
+			ratio = ratios[i]
+		}
+		snippet := fmt.Sprintf(`<p style="text-align:center;margin:22px 0;"><img src="%s" style="max-width:100%%;height:auto;border-radius:8px;"/></p>`, html.EscapeString(urls[i]))
+		if len(positions) == 0 {
+			if idx := strings.LastIndex(content, "</section>"); idx >= 0 {
+				content = content[:idx] + snippet + content[idx:]
+			} else {
+				content += snippet
+			}
+			continue
+		}
+		pos := positions[int(float64(len(positions)-1)*ratio)]
+		content = content[:pos] + snippet + content[pos:]
+	}
+	return content
 }
 
 // buildJiafangDialogueHTML 对话稿转公众号HTML（甲方视觉风格卡片）

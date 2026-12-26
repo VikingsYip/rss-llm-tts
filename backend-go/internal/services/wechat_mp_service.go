@@ -570,6 +570,67 @@ func (s *WeChatMPService) UploadImage(imagePath string) (string, error) {
 }
 
 // CreateDraft 直接创建公众号草稿（甲方视觉推送使用，复用已上传的封面 media_id）
+// UploadContentImage 上传正文插图到微信图床（cgi-bin/media/uploadimg），返回可在正文 <img src> 中使用的 URL
+func (s *WeChatMPService) UploadContentImage(imageData []byte, ext string) (string, error) {
+	if len(imageData) == 0 {
+		return "", fmt.Errorf("正文插图内容为空")
+	}
+	accessToken, err := s.GetAccessToken()
+	if err != nil {
+		return "", err
+	}
+
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	filename := "inline." + ext
+	if ext == "" {
+		filename = "inline.png"
+	}
+	part, err := writer.CreateFormFile("media", filename)
+	if err != nil {
+		return "", err
+	}
+	if _, err := part.Write(imageData); err != nil {
+		return "", err
+	}
+	writer.Close()
+
+	apiURL := fmt.Sprintf("https://api.weixin.qq.com/cgi-bin/media/uploadimg?access_token=%s", accessToken)
+	req, err := http.NewRequest("POST", apiURL, &body)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("上传正文插图失败: %v", err)
+	}
+	defer resp.Body.Close()
+
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", err
+	}
+	var result map[string]interface{}
+	if err := json.Unmarshal(respBody, &result); err != nil {
+		return "", fmt.Errorf("微信插图响应解析失败: %s", string(respBody))
+	}
+	if errcode, ok := result["errcode"].(float64); ok && errcode != 0 {
+		errmsg, _ := result["errmsg"].(string)
+		return "", fmt.Errorf("微信API错误: %d - %s", int(errcode), errmsg)
+	}
+	imgURL, ok := result["url"].(string)
+	if !ok || imgURL == "" {
+		return "", fmt.Errorf("微信未返回正文插图 URL: %s", string(respBody))
+	}
+	log.Info().Str("url", imgURL).Msg("公众号正文插图上传成功")
+	return imgURL, nil
+}
+
+// CreateDraft 创建公众号草稿（cgi-bin/draft/add），返回草稿 media_id
+// 参照技能包 publish_wechat_draft.py 的 create_draft 流程
 func (s *WeChatMPService) CreateDraft(title, author, digest, contentHTML, thumbMediaID, sourceURL string, openComment bool) (string, error) {
 	if title == "" {
 		return "", fmt.Errorf("草稿标题不能为空")

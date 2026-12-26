@@ -23,6 +23,11 @@ func NewConfigService(db *gorm.DB, cfg *config.Config) *ConfigService {
 	return &ConfigService{db: db, cfg: cfg}
 }
 
+// GetDB 返回数据库句柄
+func (s *ConfigService) GetDB() *gorm.DB {
+	return s.db
+}
+
 // GetAllConfigs 获取所有配置
 func (s *ConfigService) GetAllConfigs() (map[string]string, error) {
 	var configs []models.Config
@@ -37,6 +42,9 @@ func (s *ConfigService) GetAllConfigs() (map[string]string, error) {
 		"llm_api_url":       s.cfg.LLM.APIURL,
 		"llm_model":         s.cfg.LLM.Model,
 		"tts_provider":      s.cfg.TTS.Provider,
+		"image_llm_api_url": "",
+		"image_llm_api_key": "",
+		"image_llm_model":   "",
 		"tts_api_url":       s.cfg.TTS.APIURL,
 		"tts_voice":         s.cfg.TTS.Voice,
 		"tts_voice_host":   s.cfg.TTS.VoiceHost,
@@ -82,6 +90,10 @@ func (s *ConfigService) GetConfig(key string) (*models.Config, error) {
 
 // SetConfig 设置配置
 func (s *ConfigService) SetConfig(key, value, configType string, isEncrypted bool) error {
+	// 敏感密钥强制加密存储，避免通过单键更新接口写入明文
+	if key == "llm_api_key" || key == "image_llm_api_key" || key == "tts_api_key" || key == "tts_api_secret" || key == "wechat_mp_app_secret" {
+		isEncrypted = true
+	}
 	storeValue := value
 	if isEncrypted {
 		encrypted, err := utils.Encrypt(value)
@@ -137,7 +149,7 @@ func (s *ConfigService) BatchSetConfig(configs map[string]interface{}) error {
 		}
 
 		// 检查是否需要加密
-		if key == "llm_api_key" || key == "tts_api_key" || key == "tts_api_secret" || key == "wechat_mp_app_secret" {
+		if key == "llm_api_key" || key == "image_llm_api_key" || key == "tts_api_key" || key == "tts_api_secret" || key == "wechat_mp_app_secret" {
 			isEncrypted = true
 		}
 

@@ -96,6 +96,9 @@ func (h *ConfigHandler) SaveSystemSettings(c *gin.Context) {
 		"llmApiKey":         "llm_api_key",
 		"llmModel":          "llm_model",
 		"ttsProvider":       "tts_provider",
+		"imageLlmApiUrl":    "image_llm_api_url",
+		"imageLlmApiKey":    "image_llm_api_key",
+		"imageLlmModel":     "image_llm_model",
 		"ttsApiUrl":         "tts_api_url",
 		"ttsAppId":          "tts_app_id",
 		"ttsApiKey":         "tts_api_key",
@@ -148,6 +151,21 @@ func (h *ConfigHandler) DeleteConfig(c *gin.Context) {
 // TestLLM 测试LLM连接
 func (h *ConfigHandler) TestLLM(c *gin.Context) {
 	result, err := h.configService.TestLLM()
+	if err != nil {
+		Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	Success(c, result)
+}
+
+// TestImageLLM 测试图片生成模型连接
+func (h *ConfigHandler) TestImageLLM(c *gin.Context) {
+	var input map[string]string
+	_ = c.ShouldBindJSON(&input)
+
+	imageSvc := services.NewImageLLMService(h.configService.GetDB())
+	result, err := imageSvc.TestImageLLM(input)
 	if err != nil {
 		Error(c, http.StatusInternalServerError, err.Error())
 		return

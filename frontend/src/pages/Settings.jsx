@@ -90,6 +90,9 @@ const Settings = () => {
         llmApiUrl: data.data.llm_api_url || 'https://api.deepseek.com/v1/chat/completions',
         llmApiKey: data.data.llm_api_key || '',
         llmModel: data.data.llm_model || 'deepseek-chat',
+        imageLlmApiUrl: data.data.image_llm_api_url || '',
+        imageLlmApiKey: data.data.image_llm_api_key || '',
+        imageLlmModel: data.data.image_llm_model || '',
         ttsProvider: data.data.tts_provider || 'edge',
         ttsApiUrl: data.data.tts_api_url || '',
         ttsApiKey: data.data.tts_api_key || '',
@@ -210,6 +213,40 @@ const Settings = () => {
       message.destroy();
       console.error('测试 LLM 连接失败:', error);
       message.error('测试 LLM 连接失败');
+    }
+  };
+
+  // 测试图片生成模型连接
+  const handleTestImageLLM = async () => {
+    const values = form.getFieldsValue(['imageLlmApiUrl', 'imageLlmApiKey', 'imageLlmModel']);
+    if (!values.imageLlmApiUrl || !values.imageLlmModel) {
+      message.error('请先填写图片模型 API 地址与模型名称');
+      return;
+    }
+
+    message.loading('正在测试图片模型连接（会生成一张测试图）...', 0);
+    try {
+      const response = await fetch('/api/config/test/image-llm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          apiUrl: values.imageLlmApiUrl,
+          apiKey: values.imageLlmApiKey || '',
+          model: values.imageLlmModel,
+        }),
+      });
+      const result = await response.json();
+      message.destroy();
+      const payload = result.data || {};
+      if (result.success && payload.success) {
+        message.success(`图片模型连接测试成功！响应时间: ${payload.responseTime}ms`);
+      } else {
+        message.error(`图片模型测试失败: ${payload.message || result.message}`);
+      }
+    } catch (error) {
+      message.destroy();
+      console.error('测试图片模型失败:', error);
+      message.error('测试图片模型失败');
     }
   };
 
@@ -430,38 +467,75 @@ const Settings = () => {
       children: (
         <div>
           <Alert
-            message="API 配置说明"
-            description="DeepSeek 用于生成对话内容。TTS 现支持 Edge 和 OpenAI 两种 provider，当前推荐直接使用 Edge voices。只有在切换到 OpenAI provider 时，才需要填写 TTS API URL 和 API Key。"
+            message="API配置说明"
+            description="大语言模型分为「文本推理模型」与「图片生成模型」两套，均保存在 MySQL 系统设置中（API 密钥加密存储）。文本模型用于选题报告、对话与成稿；图片模型用于生成微信公众号推文的两张文中图。TTS 支持 Edge 和 OpenAI 两种 provider，当前推荐直接使用 Edge voices。"
             type="info"
             showIcon
             style={{ marginBottom: 16 }}
           />
 
-          <Title level={4}>DeepSeek LLM 配置</Title>
+          <Title level={4}>文本推理模型配置（选题 / 对话 / 成稿）</Title>
           <Form.Item
             name="llmApiUrl"
-            label="LLM API 地址"
-            rules={[{ required: true, message: '请输入 LLM API 地址' }]}
+            label="推理模型 API地址"
+            rules={[{ required: true, message: '请输入推理模型 API地址' }]}
           >
-            <Input placeholder="https://api.deepseek.com/v1/chat/completions" />
+            <Input placeholder="http://192.168.1.49:8181/v1/chat/completions" />
           </Form.Item>
           <Form.Item
             name="llmApiKey"
-            label="LLM API Key"
-            rules={[{ required: true, message: '请输入 LLM API Key' }]}
+            label="推理模型 API密钥"
+            rules={[{ required: true, message: '请输入推理模型 API密钥' }]}
           >
-            <Input.Password placeholder="请输入 DeepSeek API Key" />
+            <Input.Password placeholder="请输入推理模型 API密钥" autoComplete="new-password" />
           </Form.Item>
           <Form.Item
             name="llmModel"
-            label="LLM 模型"
-            rules={[{ required: true, message: '请输入 LLM 模型名称' }]}
+            label="推理模型名称"
+            rules={[{ required: true, message: '请输入推理模型名称' }]}
           >
-            <Input placeholder="deepseek-chat" />
+            <Input placeholder="lobster-default" />
           </Form.Item>
           <Space>
             <Button icon={<ExperimentOutlined />} onClick={handleTestLLM}>
-              测试 LLM 连接
+              测试推理模型
+            </Button>
+          </Space>
+
+          <Divider />
+
+          <Title level={4}>图片生成模型配置（公众号推文文中图）</Title>
+          <Alert
+            message="图片模型说明"
+            description="推送微信公众号文章时，系统会读取这里的地址与模型生成两张文中图并上传至微信正文图床。可填写 Base URL（如 http://192.168.1.49:8181/v1，系统自动补 /images/generations）或完整端点。未配置或生成失败时，推文会降级为无图正文继续发布。"
+            type="info"
+            showIcon
+            style={{ marginBottom: 16 }}
+          />
+          <Form.Item
+            name="imageLlmApiUrl"
+            label="图片模型 API地址"
+            extra="OpenAI 兼容图像接口地址，支持 /v1 或 /v1/images/generations"
+          >
+            <Input placeholder="http://127.0.0.1:8189/v1/images/generations" />
+          </Form.Item>
+          <Form.Item
+            name="imageLlmApiKey"
+            label="图片模型 API密钥"
+            extra="可与推理模型相同；留空表示不带 Bearer 鉴权"
+          >
+            <Input.Password placeholder="请输入图片模型 API密钥" autoComplete="new-password" />
+          </Form.Item>
+          <Form.Item
+            name="imageLlmModel"
+            label="图片模型名称"
+            extra="例如 qwen-image-2.1-pro；需要代理套餐允许调用该模型"
+          >
+            <Input placeholder="qwen-image-2.1-pro" />
+          </Form.Item>
+          <Space>
+            <Button icon={<ExperimentOutlined />} onClick={handleTestImageLLM}>
+              测试图片模型
             </Button>
           </Space>
 
@@ -590,6 +664,13 @@ const Settings = () => {
       children: (
         <div>
           <Title level={4}>微信公众号推送配置</Title>
+          <Alert
+            message="模型配置位置"
+            description="文本推理模型与图片生成模型（各含 URL、API 密钥、模型名称）已拆分为两组，位于「API 配置」标签页，均保存在 MySQL 系统设置中。"
+            type="info"
+            showIcon
+            style={{ marginBottom: 16 }}
+          />
           <Alert
             message="公众号凭证说明"
             description="此处配置的 AppID 与 AppSecret 保存在 MySQL 系统设置中（AppSecret 加密存储），优先级高于旧版公众号配置，甲方视觉选题报告推送时直接读取。请确保公众号 IP 白名单包含后端服务器公网出口 IP。"

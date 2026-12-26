@@ -155,6 +155,7 @@ func main() {
 			configGroup.GET("/:key", configHandler.GetConfig)
 			configGroup.DELETE("/:key", configHandler.DeleteConfig)
 			configGroup.POST("/test/llm", configHandler.TestLLM)
+			configGroup.POST("/test/image-llm", configHandler.TestImageLLM)
 			configGroup.POST("/test/tts", configHandler.TestTTS)
 			configGroup.POST("/test/proxy", configHandler.TestProxy)
 		}
