@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -50,7 +51,7 @@ type Round struct {
 
 func NewLLMService(db *gorm.DB, cfg *config.Config, configs map[string]string) *LLMService {
 	client := &http.Client{
-		Timeout: 60 * time.Second,
+		Timeout: 300 * time.Second,
 	}
 
 	return &LLMService{
@@ -209,6 +210,12 @@ func (s *LLMService) reloadConfigsFromDB() map[string]string {
 
 // callLLMAPI 调用LLM API
 func (s *LLMService) callLLMAPI(prompt string) (string, error) {
+	systemPrompt := "你是一个专业的对话生成助手，擅长根据新闻内容生成高质量的对话。你的对话总是内容丰富、观点深刻、逻辑清晰。你必须严格按照JSON格式输出，不添加任何解释或额外文字。"
+	return s.callLLMAPIWithSystem(systemPrompt, prompt)
+}
+
+// callLLMAPIWithSystem 使用自定义系统提示词调用LLM API
+func (s *LLMService) callLLMAPIWithSystem(systemPrompt, prompt string) (string, error) {
 	// 每次从数据库动态读取最新配置
 	dbConfigs := s.reloadConfigsFromDB()
 
@@ -241,7 +248,7 @@ func (s *LLMService) callLLMAPI(prompt string) (string, error) {
 		"messages": []map[string]string{
 			{
 				"role": "system",
-				"content": fmt.Sprintf("你是一个专业的对话生成助手，擅长根据新闻内容生成高质量的对话。你的对话总是内容丰富、观点深刻、逻辑清晰。你必须严格按照JSON格式输出，不添加任何解释或额外文字。"),
+				"content": systemPrompt,
 			},
 			{
 				"role": "user",
@@ -249,7 +256,7 @@ func (s *LLMService) callLLMAPI(prompt string) (string, error) {
 			},
 		},
 		"temperature": 0.7,
-		"max_tokens": 4000,
+		"max_tokens": 8000,
 		"top_p": 0.9,
 	}
 
@@ -273,8 +280,8 @@ func (s *LLMService) callLLMAPI(prompt string) (string, error) {
 		proxyURL, _ = url.Parse(s.config.Proxy.URL)
 	}
 
-	// 使用带超时的上下文（增加到120秒）
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	// 使用带超时的上下文（与 http.Client 超时保持一致，300秒）
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
 
 	if proxyURL != nil {
@@ -288,22 +295,61 @@ func (s *LLMService) callLLMAPI(prompt string) (string, error) {
 	defer resp.Body.Close()
 
 	// 解析响应
+	respBody, readErr := io.ReadAll(resp.Body)
+	if readErr != nil {
+		return "", readErr
+	}
+	// 调试：打印实际请求URL、状态码、响应前200字符
+	log.Info().Str("url", req.URL.String()).Int("status", resp.StatusCode).Msg("LLM原始响应调试")
+	fmt.Printf("=== DEBUG LLM 原始响应: url=%s status=%d body=%s ===\n", req.URL.String(), resp.StatusCode, string(respBody[:min(200, len(respBody))]))
 	var respData map[string]interface{}
-	if err := json.NewDecoder(resp.Body).Decode(&respData); err != nil {
-		return "", err
+	if err := json.Unmarshal(respBody, &respData); err != nil {
+		snippet := string(respBody)
+		if len(snippet) > 300 {
+			snippet = snippet[:300]
+		}
+		return "", fmt.Errorf("LLM响应不是合法JSON (status=%d): %v; body前300字: %s", resp.StatusCode, err, snippet)
 	}
 
-	// 提取内容
+	// 提取内容（兼容 message / delta / text 等多种返回格式）
 	if choices, ok := respData["choices"].([]interface{}); ok && len(choices) > 0 {
 		if choice, ok := choices[0].(map[string]interface{}); ok {
+			// 标准 OpenAI 格式：choices[0].message.content
 			if message, ok := choice["message"].(map[string]interface{}); ok {
-				if content, ok := message["content"].(string); ok {
+				if content, ok := message["content"].(string); ok && content != "" {
+					return content, nil
+				}
+				// 部分模型把内容放在 reasoning_content / delta
+				if content, ok := message["reasoning_content"].(string); ok && content != "" {
 					return content, nil
 				}
 			}
+			// 流式/兼容格式：choices[0].delta.content
+			if delta, ok := choice["delta"].(map[string]interface{}); ok {
+				if content, ok := delta["content"].(string); ok && content != "" {
+					return content, nil
+				}
+			}
+			// 有些服务直接放在 choice 层：choices[0].text / content
+			if content, ok := choice["text"].(string); ok && content != "" {
+				return content, nil
+			}
+			if content, ok := choice["content"].(string); ok && content != "" {
+				return content, nil
+			}
+		}
+	}
+	// 兜底：响应顶层直接返回 content / message
+	if content, ok := respData["content"].(string); ok && content != "" {
+		return content, nil
+	}
+	if message, ok := respData["message"].(map[string]interface{}); ok {
+		if content, ok := message["content"].(string); ok && content != "" {
+			return content, nil
 		}
 	}
 
+	log.Warn().Str("keys", fmt.Sprint(respData)).Msg("LLM响应结构未知，打印顶层key以便排查")
 	return "", fmt.Errorf("无法从响应中提取内容")
 }
 

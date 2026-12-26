@@ -108,6 +108,7 @@ func (s *ConfigService) SetConfig(key, value, configType string, isEncrypted boo
 	// 更新现有配置
 	config.Value = storeValue
 	config.Type = configType
+	config.IsEncrypted = isEncrypted
 	return s.db.Save(&config).Error
 }
 
@@ -135,7 +136,7 @@ func (s *ConfigService) BatchSetConfig(configs map[string]interface{}) error {
 		}
 
 		// 检查是否需要加密
-		if key == "llm_api_key" || key == "tts_api_key" || key == "tts_api_secret" {
+		if key == "llm_api_key" || key == "tts_api_key" || key == "tts_api_secret" || key == "wechat_mp_app_secret" {
 			isEncrypted = true
 		}
 
@@ -166,7 +167,9 @@ func (s *ConfigService) TestLLM() (map[string]interface{}, error) {
 		},
 	}
 
+	startTime := time.Now()
 	_, err := llm.GenerateDialogue(testParams)
+	responseTime := time.Since(startTime).Milliseconds()
 	if err != nil {
 		return map[string]interface{}{
 			"success": false,
@@ -177,6 +180,9 @@ func (s *ConfigService) TestLLM() (map[string]interface{}, error) {
 	return map[string]interface{}{
 		"success": true,
 		"message": "LLM连接测试成功",
+		"data": map[string]interface{}{
+			"responseTime": responseTime,
+		},
 	}, nil
 }
 
@@ -187,7 +193,9 @@ func (s *ConfigService) TestTTS() (map[string]interface{}, error) {
 	tts := NewTTSService(s.db, s.cfg, configs)
 
 	testText := "你好，这是TTS连接测试。"
+	startTime := time.Now()
 	_, err := tts.callTTSAPI(testText)
+	responseTime := time.Since(startTime).Milliseconds()
 	if err != nil {
 		return map[string]interface{}{
 			"success": false,
@@ -198,6 +206,9 @@ func (s *ConfigService) TestTTS() (map[string]interface{}, error) {
 	return map[string]interface{}{
 		"success": true,
 		"message": "TTS连接测试成功",
+		"data": map[string]interface{}{
+			"responseTime": responseTime,
+		},
 	}, nil
 }
 

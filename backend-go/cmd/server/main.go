@@ -58,6 +58,8 @@ func main() {
 	dialogueService := services.NewDialogueService(db, llmService, ttsService, newsService, configService)
 	// 初始化每日任务服务
 	dailyTaskService := services.NewDailyTaskService(db, llmService, wechatMPService, cfg)
+	// 初始化甲方视觉服务（每日选题报告 + 公众号草稿推送）
+	jiafangService := services.NewJiafangService(db, llmService, wechatMPService, cfg.Storage.UploadPath)
 
 	// 初始化调度器
 	scheduler := services.NewScheduler(rssService, jobLogService, dailyTaskService)
@@ -83,6 +85,7 @@ func main() {
 	jobHandler := handlers.NewJobHandler(jobLogService)
 	wechatMPHandler := handlers.NewWeChatMPHandler(wechatMPService)
 	dailyTaskHandler := handlers.NewDailyTaskHandler(dailyTaskService, scheduler)
+	jiafangHandler := handlers.NewJiafangHandler(jiafangService)
 
 	// 健康检查
 	r.GET("/health", func(c *gin.Context) {
@@ -183,6 +186,7 @@ func main() {
 			wechat.GET("/config", wechatMPHandler.GetConfig)
 			wechat.POST("/config", wechatMPHandler.SaveConfig)
 			wechat.POST("/test", wechatMPHandler.TestSend)
+			wechat.POST("/test-token", wechatMPHandler.TestToken)
 			wechat.POST("/dialogue/:id/push", wechatMPHandler.PushDialogueToDraft)
 			// 微信服务器验证回调
 			wechat.GET("/callback", wechatMPHandler.VerifyServer)
@@ -195,6 +199,21 @@ func main() {
 			dailyTask.POST("/config", dailyTaskHandler.SaveConfig)
 			dailyTask.POST("/trigger", dailyTaskHandler.Trigger)
 			dailyTask.GET("/logs", dailyTaskHandler.GetLogs)
+		}
+
+		// 甲方视觉路由（每日选题报告 + 公众号草稿推送）
+		jiafang := api.Group("/jiafang")
+		{
+			jiafang.POST("/report", jiafangHandler.GenerateReport)
+			jiafang.GET("/reports", jiafangHandler.ListReports)
+			jiafang.GET("/reports/:id", jiafangHandler.GetReport)
+			jiafang.GET("/candidates", jiafangHandler.Candidates)
+			jiafang.POST("/publish", jiafangHandler.PublishItem)
+			jiafang.POST("/run-daily", jiafangHandler.RunDaily)
+			jiafang.GET("/pushed", jiafangHandler.ListPushedArticles)
+			jiafang.POST("/pushed/sync-all", jiafangHandler.SyncAllPushedArticles)
+			jiafang.GET("/pushed/:id", jiafangHandler.GetPushedArticle)
+			jiafang.POST("/pushed/:id/sync", jiafangHandler.SyncPushedArticle)
 		}
 	}
 

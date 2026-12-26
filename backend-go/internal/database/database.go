@@ -64,6 +64,11 @@ func InitDB(cfg *config.Config) (*gorm.DB, error) {
 
 // autoMigrate 自动迁移数据库表
 func autoMigrate(db *gorm.DB) error {
+	// 单独优先迁移推送日志表，避免 news 表既有外键约束报错中断后续新列迁移
+	if err := db.AutoMigrate(&models.JiafangPushLog{}); err != nil {
+		log.Warn().Err(err).Msg("jiafang_push_logs 表迁移失败")
+	}
+
 	// 先执行 AutoMigrate
 	err := db.AutoMigrate(
 		&models.RssFeed{},
@@ -73,6 +78,7 @@ func autoMigrate(db *gorm.DB) error {
 		&models.RssJobLog{},
 		&models.WeChatMPConfig{},
 		&models.DailyTaskLog{},
+		&models.JiafangReport{},
 	)
 	if err != nil {
 		return err

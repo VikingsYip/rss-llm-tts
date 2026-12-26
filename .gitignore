@@ -16,3 +16,21 @@ bin-release/
 # Project files, i.e. `.project`, `.actionScriptProperties` and `.flexProperties`
 # should NOT be excluded as they contain compiler settings and other important
 # information for Eclipse / Flash Builder.
+
+# Node / frontend build
+node_modules/
+dist/
+frontend/dev*.log
+
+# Go backend binaries & logs
+*.exe
+*.exe.bak*
+*.exe~
+backend-go/logs/
+backend/logs/
+*.log
+backend-go/report_result.json
+backend-go/uploads/
+
+# One-off local DB fix tool with hardcoded credentials
+backend-go/cmd/fixtables/

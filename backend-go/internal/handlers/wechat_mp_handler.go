@@ -67,6 +67,15 @@ func (h *WeChatMPHandler) TestSend(c *gin.Context) {
 	Success(c, gin.H{"message": "测试消息发送成功"})
 }
 
+// TestToken 验证公众号 AppID/AppSecret（来自系统设置）是否可获取 access_token
+func (h *WeChatMPHandler) TestToken(c *gin.Context) {
+	if _, err := h.wechatSvc.GetAccessToken(); err != nil {
+		Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	Success(c, gin.H{"message": "公众号凭证验证成功，已获取 access_token"})
+}
+
 // VerifyServer 验证微信服务器
 func (h *WeChatMPHandler) VerifyServer(c *gin.Context) {
 	signature := c.Query("signature")
