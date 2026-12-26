@@ -42,3 +42,7 @@ backend-go/uploads/
 
 # Temporary workspaces
 .tmp-*/
+*.exe.bak*
+
+# One-off local DB fix tool with hardcoded credentials
+backend-go/cmd/fixtables/

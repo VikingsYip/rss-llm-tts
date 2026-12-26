@@ -10,6 +10,8 @@ import {
   BarChartOutlined,
   ScheduleOutlined,
   ClockCircleOutlined,
+  BulbOutlined,
+  FileDoneOutlined,
 } from '@ant-design/icons';
 
 const { Sider } = Layout;
@@ -43,6 +45,16 @@ const AppSider = ({ collapsed, isMobile, onClose }) => {
       key: '/daily-task-logs',
       icon: <ClockCircleOutlined />,
       label: '每日任务',
+    },
+    {
+      key: '/jiafang-report',
+      icon: <BulbOutlined />,
+      label: '甲方视觉选题',
+    },
+    {
+      key: '/published-articles',
+      icon: <FileDoneOutlined />,
+      label: '已推送文章',
     },
     {
       key: '/category-stats',

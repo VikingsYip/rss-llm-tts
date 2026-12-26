@@ -13,6 +13,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/raciel/rss-llm-tts/internal/models"
+	"github.com/raciel/rss-llm-tts/internal/utils"
 	"github.com/rs/zerolog/log"
 	"gorm.io/gorm"
 )
@@ -54,10 +56,35 @@ func (s *WeChatMPService) GetDB() *gorm.DB {
 func (s *WeChatMPService) GetConfig() (*models.WeChatMPConfig, error) {
 	var config models.WeChatMPConfig
 	err := s.db.First(&config).Error
-	if err == gorm.ErrRecordNotFound {
-		return &models.WeChatMPConfig{}, nil
+	if err != nil && err != gorm.ErrRecordNotFound {
+		return nil, err
 	}
-	return &config, err
+
+	// 系统设置（configs 表）优先，旧 wechat_mp_configs 表兜底
+	var rows []models.Config
+	if err := s.db.Where("`key` IN ?", []string{"wechat_mp_app_id", "wechat_mp_app_secret"}).Find(&rows).Error; err != nil {
+		log.Warn().Err(err).Msg("读取系统设置中的公众号凭证失败")
+	} else {
+		settings := map[string]string{}
+		for _, row := range rows {
+			value := row.Value
+			if row.IsEncrypted {
+				decrypted, derr := utils.Decrypt(row.Value)
+				if derr != nil {
+					log.Warn().Err(derr).Str("key", row.Key).Msg("公众号凭证解密失败")
+				} else {
+					value = decrypted
+				}
+			}
+			settings[row.Key] = value
+		}
+		if settings["wechat_mp_app_id"] != "" && settings["wechat_mp_app_secret"] != "" {
+			config.AppID = settings["wechat_mp_app_id"]
+			config.AppSecret = settings["wechat_mp_app_secret"]
+			config.Enabled = true
+		}
+	}
+	return &config, nil
 }
 
 func (s *WeChatMPService) SaveConfig(config *models.WeChatMPConfig) error {
@@ -525,4 +552,113 @@ func (s *WeChatMPService) postJSON(apiURL string, payload map[string]interface{}
 		return nil, fmt.Errorf("微信 API 错误: %d - %s", int(errCode), result["errmsg"])
 	}
 	return result, nil
+}
+
+// TestToken 验证系统设置中的公众号凭证
+func (s *WeChatMPService) TestToken() (string, error) {
+	cfg, err := s.GetConfig()
+	if err != nil {
+		return "", err
+	}
+	log.Info().Str("appid", cfg.AppID).Msg("获取access_token")
+	return s.GetAccessToken()
+}
+
+// UploadImage 上传图文素材封面图，返回 media_id（甲方视觉推送使用）
+func (s *WeChatMPService) UploadImage(imagePath string) (string, error) {
+	return s.uploadPermanentImage(imagePath)
+}
+
+// CreateDraft 直接创建公众号草稿（甲方视觉推送使用，复用已上传的封面 media_id）
+func (s *WeChatMPService) CreateDraft(title, author, digest, contentHTML, thumbMediaID, sourceURL string, openComment bool) (string, error) {
+	if title == "" {
+		return "", fmt.Errorf("草稿标题不能为空")
+	}
+	accessToken, err := s.GetAccessToken()
+	if err != nil {
+		return "", err
+	}
+	article := map[string]interface{}{
+		"title":              title,
+		"author":             author,
+		"digest":             digest,
+		"content":            contentHTML,
+		"content_source_url": sourceURL,
+		"thumb_media_id":     thumbMediaID,
+		"need_open_comment":  boolToInt(openComment),
+		"only_fans_can_comment": 0,
+	}
+	result, err := s.postJSON(
+		fmt.Sprintf("https://api.weixin.qq.com/cgi-bin/draft/add?access_token=%s", url.QueryEscape(accessToken)),
+		map[string]interface{}{"articles": []interface{}{article}},
+	)
+	if err != nil {
+		return "", err
+	}
+	mediaID, ok := result["media_id"].(string)
+	if !ok || mediaID == "" {
+		return "", fmt.Errorf("未获取到草稿 media_id")
+	}
+	return mediaID, nil
+}
+
+func boolToInt(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
+}
+
+// WeChatDraft 微信草稿文章
+type WeChatDraft struct {
+	Title   string `json:"title"`
+	Digest  string `json:"digest"`
+	Content string `json:"content"`
+	Author  string `json:"author"`
+	URL     string `json:"url"`
+}
+
+// GetDraftByMediaID 按 media_id 从微信草稿箱获取文章内容（用于补录历史推送正文）
+func (s *WeChatMPService) GetDraftByMediaID(mediaID string) (*WeChatDraft, error) {
+	token, err := s.GetAccessToken()
+	if err != nil {
+		return nil, err
+	}
+	reqBody, err := json.Marshal(map[string]string{"media_id": mediaID})
+	if err != nil {
+		return nil, err
+	}
+	endpoint := "https://api.weixin.qq.com/cgi-bin/draft/get?access_token=" + url.QueryEscape(token)
+	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(reqBody))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	client := &http.Client{Timeout: 60 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("请求微信草稿接口失败: %v", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("读取微信草稿响应失败: %v", err)
+	}
+	var result struct {
+		ErrCode  int           `json:"errcode"`
+		ErrMsg   string        `json:"errmsg"`
+		NewsItem []WeChatDraft `json:"news_item"`
+	}
+	if err := json.Unmarshal(body, &result); err != nil {
+		return nil, fmt.Errorf("解析微信草稿响应失败: %v", err)
+	}
+	if result.ErrCode != 0 {
+		return nil, fmt.Errorf("微信API错误: %d - %s", result.ErrCode, result.ErrMsg)
+	}
+	if len(result.NewsItem) == 0 {
+		return nil, fmt.Errorf("微信草稿内容为空")
+	}
+	return &result.NewsItem[0], nil
 }

@@ -109,6 +109,7 @@ func (s *ConfigService) SetConfig(key, value, configType string, isEncrypted boo
 	// 更新现有配置
 	config.Value = storeValue
 	config.Type = configType
+	config.IsEncrypted = isEncrypted
 	return s.db.Save(&config).Error
 }
 
@@ -136,7 +137,7 @@ func (s *ConfigService) BatchSetConfig(configs map[string]interface{}) error {
 		}
 
 		// 检查是否需要加密
-		if key == "llm_api_key" || key == "tts_api_key" || key == "tts_api_secret" {
+		if key == "llm_api_key" || key == "tts_api_key" || key == "tts_api_secret" || key == "wechat_mp_app_secret" {
 			isEncrypted = true
 		}
 

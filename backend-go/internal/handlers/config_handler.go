@@ -113,6 +113,8 @@ func (h *ConfigHandler) SaveSystemSettings(c *gin.Context) {
 		"newsRetentionHours": "news_retention_hours",
 		"dialogueNewsCount": "dialogue_news_count",
 		"dialogueRounds":    "dialogue_rounds",
+		"wechatMpAppId":     "wechat_mp_app_id",
+		"wechatMpAppSecret": "wechat_mp_app_secret",
 	}
 
 	// 构建要保存的配置

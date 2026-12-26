@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/raciel/rss-llm-tts/internal/models"
@@ -243,4 +244,19 @@ func formatRounds(rounds []services.DialogueRound) string {
 		}
 	}
 	return sb.String()
+}
+
+// TestToken 验证系统设置中的公众号凭证（AppID / AppSecret）
+func (h *WeChatMPHandler) TestToken(c *gin.Context) {
+	start := time.Now()
+	token, err := h.wechatSvc.TestToken()
+	if err != nil {
+		Error(c, http.StatusBadRequest, fmt.Sprintf("公众号凭证验证失败: %v", err))
+		return
+	}
+	Success(c, gin.H{
+		"message":   "公众号凭证验证成功",
+		"elapsedMs": time.Since(start).Milliseconds(),
+		"hasToken":  token != "",
+	})
 }

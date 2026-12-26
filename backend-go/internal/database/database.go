@@ -64,7 +64,12 @@ func InitDB(cfg *config.Config) (*gorm.DB, error) {
 
 // autoMigrate 自动迁移数据库表
 func autoMigrate(db *gorm.DB) error {
-	// 先执行 AutoMigrate
+	// 先迁移甲方视觉相关表（避免被旧表外键中断）
+	if err := db.AutoMigrate(&models.JiafangReport{}, &models.JiafangPushLog{}); err != nil {
+		log.Warn().Err(err).Msg("甲方视觉表迁移失败")
+	}
+
+	// 再执行 AutoMigrate
 	err := db.AutoMigrate(
 		&models.RssFeed{},
 		&models.News{},

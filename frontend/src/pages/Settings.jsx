@@ -107,6 +107,8 @@ const Settings = () => {
         noProxy: data.data.no_proxy || '',
         httpProxyEnabled: data.data.http_proxy_enabled === 'true',
         httpProxyUrl: data.data.http_proxy_url || '',
+        wechatMpAppId: data.data.wechat_mp_app_id || '',
+        wechatMpAppSecret: data.data.wechat_mp_app_secret || '',
       });
       setInitialized(true);
     } catch (error) {
@@ -274,6 +276,43 @@ const Settings = () => {
       message.destroy();
       console.error('测试代理连接失败:', error);
       message.error('测试代理连接失败');
+    }
+  };
+
+  // 验证公众号凭证（先保存当前输入，再调用微信 access_token 接口）
+  const handleTestWeChat = async () => {
+    const values = form.getFieldsValue(['wechatMpAppId', 'wechatMpAppSecret']);
+    if (!values.wechatMpAppId || !values.wechatMpAppSecret) {
+      message.error('请先填写公众号 AppID 和 AppSecret');
+      return;
+    }
+
+    message.loading('正在验证公众号凭证...', 0);
+    try {
+      const saveRes = await fetch('/api/config/system', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(values),
+      });
+      const saveData = await saveRes.json();
+      if (!saveData.success) {
+        message.destroy();
+        message.error(`保存公众号凭证失败: ${saveData.message || ''}`);
+        return;
+      }
+
+      const res = await fetch('/api/wechat-mp/test-token', { method: 'POST' });
+      const result = await res.json();
+      message.destroy();
+      if (result.success) {
+        message.success(result.data?.message || '公众号凭证验证成功');
+      } else {
+        message.error(`公众号凭证验证失败: ${result.message || '未知错误'}`);
+      }
+    } catch (error) {
+      message.destroy();
+      console.error('验证公众号凭证失败:', error);
+      message.error('验证公众号凭证失败');
     }
   };
 
@@ -550,6 +589,36 @@ const Settings = () => {
       label: '系统配置',
       children: (
         <div>
+          <Title level={4}>微信公众号推送配置</Title>
+          <Alert
+            message="公众号凭证说明"
+            description="此处配置的 AppID 与 AppSecret 保存在 MySQL 系统设置中（AppSecret 加密存储），优先级高于旧版公众号配置，甲方视觉选题报告推送时直接读取。请确保公众号 IP 白名单包含后端服务器公网出口 IP。"
+            type="info"
+            showIcon
+            style={{ marginBottom: 16 }}
+          />
+          <Form.Item
+            name="wechatMpAppId"
+            label="公众号 AppID"
+            extra="微信公众平台 → 开发 → 基本配置 → 开发者ID(AppID)"
+          >
+            <Input placeholder="wx..." />
+          </Form.Item>
+          <Form.Item
+            name="wechatMpAppSecret"
+            label="公众号 AppSecret"
+            extra="微信公众平台 → 开发 → 基本配置 → 开发者密码(AppSecret)；留空则不启用公众号推送"
+          >
+            <Input.Password placeholder="请输入公众号 AppSecret" autoComplete="new-password" />
+          </Form.Item>
+          <Space>
+            <Button icon={<ExperimentOutlined />} onClick={handleTestWeChat}>
+              验证公众号凭证
+            </Button>
+          </Space>
+
+          <Divider />
+
           <Title level={4}>RSS 抓取配置</Title>
           <Form.Item
             name="rssFetchInterval"
