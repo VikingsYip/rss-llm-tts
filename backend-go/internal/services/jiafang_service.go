@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -15,6 +16,9 @@ import (
 
 	"github.com/raciel/rss-llm-tts/internal/models"
 	"github.com/rs/zerolog/log"
+	"golang.org/x/image/font"
+	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/math/fixed"
 	"gorm.io/gorm"
 )
 
@@ -402,7 +406,7 @@ func (s *JiafangService) PublishItem(reportID uint, index int, form string) (str
 		return "", 0, fmt.Errorf("创建封面目录失败: %v", err)
 	}
 	coverPath := filepath.Join(coverDir, fmt.Sprintf("jiafang_cover_%d.png", time.Now().Unix()))
-	if err := generateJiafangCover(coverPath); err != nil {
+	if err := generateJiafangCover(coverPath, title); err != nil {
 		return "", 0, fmt.Errorf("生成封面图失败: %v", err)
 	}
 
@@ -764,10 +768,87 @@ func buildMonologueHTML(title, text string, news *models.News) string {
 	return sb.String()
 }
 
-// generateJiafangCover 生成甲方视觉封面图（纯Go，无外部依赖）
-func generateJiafangCover(path string) error {
-	w, h := 900, 380
+// loadChineseFont 加载 Windows 中文字体（黑体/雅黑），用于封面中文标题渲染
+func loadChineseFont(size float64) (font.Face, bool) {
+	candidates := []string{
+		`C:\Windows\Fonts\simhei.ttf`,
+		`C:\Windows\Fonts\msyh.ttc`,
+		`C:\Windows\Fonts\msyhbd.ttc`,
+	}
+	for _, p := range candidates {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		parsed, err := opentype.Parse(data)
+		if err != nil {
+			continue
+		}
+		face, err := opentype.NewFace(parsed, &opentype.FaceOptions{
+			Size:    size,
+			DPI:     72,
+			Hinting: font.HintingFull,
+		})
+		if err == nil {
+			return face, true
+		}
+	}
+	return nil, false
+}
+
+// wrapCoverText 按像素宽度把标题折行，最多 maxLines 行，超出以省略号结尾
+func wrapCoverText(text string, face font.Face, maxWidth int, maxLines int) []string {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil
+	}
+	runes := []rune(text)
+	lines := make([]string, 0, maxLines)
+	cur := ""
+	curWidth := 0
+	for _, r := range runes {
+		w := font.MeasureString(face, string(r)).Ceil()
+		if curWidth+w > maxWidth && cur != "" {
+			if len(lines) == maxLines-1 {
+				// 最后一行截断并加省略号
+				for len([]rune(cur)) > 1 && font.MeasureString(face, cur+"…").Ceil() > maxWidth {
+					cr := []rune(cur)
+					cur = string(cr[:len(cr)-1])
+				}
+				return append(lines, cur+"…")
+			}
+			lines = append(lines, cur)
+			cur = ""
+			curWidth = 0
+		}
+		cur += string(r)
+		curWidth += w
+	}
+	if cur != "" {
+		lines = append(lines, cur)
+	}
+	if len(lines) > maxLines {
+		lines = lines[:maxLines]
+	}
+	return lines
+}
+
+func drawCoverText(img *image.RGBA, text string, x, y int, col color.RGBA, face font.Face) {
+	d := &font.Drawer{
+		Dst:  img,
+		Src:  image.NewUniform(col),
+		Face: face,
+		Dot:  fixed.P(x, y),
+	}
+	d.DrawString(text)
+}
+
+// generateJiafangCover 生成甲方视觉封面图（纯 Go，系统中文字体渲染，无乱码）
+func generateJiafangCover(path, title string) error {
+	w, h := 900, 383 // 2.35:1，微信封面推荐比例
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	gold := color.RGBA{201, 168, 76, 255}
+	white := color.RGBA{245, 247, 250, 255}
 
 	// 深蓝渐变背景
 	for y := 0; y < h; y++ {
@@ -780,20 +861,55 @@ func generateJiafangCover(path string) error {
 		}
 	}
 
-	// 金色装饰条
-	for x := 40; x < 300; x++ {
-		for y := h-52; y < h-44; y++ {
-			img.Set(x, y, color.RGBA{201, 168, 76, 255})
+	// 装饰：金色竖条、右下角渐变圆、底部细线
+	for x := w - 108; x < w - 68; x++ {
+		for y := 44; y < 124; y++ {
+			img.Set(x, y, gold)
 		}
 	}
-	// 底部白色细线
-	for x := 40; x < w-40; x++ {
-		img.Set(x, h-20, color.RGBA{255, 255, 255, 60})
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			dx, dy := float64(x-(w-110)), float64(y-(h-40))
+			dist := math.Sqrt(dx*dx + dy*dy)
+			if dist < 150 && dist > 128 {
+				img.Set(x, y, color.RGBA{48, 56, 78, 255})
+			}
+		}
 	}
-	// 右侧竖条（品牌色块）
-	for x := w-120; x < w-40; x++ {
-		for y := 40; y < 130; y++ {
-			img.Set(x, y, color.RGBA{201, 168, 76, 255})
+	for x := 48; x < w-48; x++ {
+		img.Set(x, h-24, color.RGBA{255, 255, 255, 55})
+	}
+	for x := 48; x < 210; x++ {
+		for y := h-54; y < h-47; y++ {
+			img.Set(x, y, gold)
+		}
+	}
+
+	// 中文标题渲染：字体缺失时降级为纯色封面，不影响推送
+	brandFace, ok := loadChineseFont(26)
+	if !ok {
+		log.Warn().Msg("甲方视觉：未找到系统中文字体，封面降级为无文字底图")
+	} else {
+		defer brandFace.Close()
+		labelFace, ok2 := loadChineseFont(14)
+		titleFace, ok3 := loadChineseFont(36)
+		sloganFace, ok4 := loadChineseFont(17)
+		if ok2 && ok3 && ok4 {
+			defer labelFace.Close()
+			defer titleFace.Close()
+			defer sloganFace.Close()
+
+			drawCoverText(img, "甲方视觉", 48, 74, gold, brandFace)
+			drawCoverText(img, "JIAFANG VISION", 49, 98, color.RGBA{201, 168, 76, 180}, labelFace)
+
+			lines := wrapCoverText(title, titleFace, w-220, 2)
+			baseY := 192
+			for i, line := range lines {
+				drawCoverText(img, line, 48, baseY+i*52, white, titleFace)
+			}
+			drawCoverText(img, "不看热闹，看落地", 48, h-62, gold, sloganFace)
+		} else {
+			log.Warn().Msg("甲方视觉：部分字号字体加载失败，封面降级为无文字底图")
 		}
 	}
 
@@ -898,6 +1014,24 @@ func (s *JiafangService) SyncPushedArticleContent(id uint) (*models.JiafangPushL
 	return entry, nil
 }
 
+// SyncAllPushedArticleContents 批量同步所有缺少正文的推送记录
+func (s *JiafangService) SyncAllPushedArticleContents() (int, []string, error) {
+	var logs []models.JiafangPushLog
+	if err := s.db.Where("content IS NULL OR content = ''").Find(&logs).Error; err != nil {
+		return 0, nil, err
+	}
+	ok := 0
+	var failures []string
+	for _, l := range logs {
+		if _, err := s.SyncPushedArticleContent(l.ID); err != nil {
+			failures = append(failures, fmt.Sprintf("#%d %s: %v", l.ID, l.Title, err))
+		} else {
+			ok++
+		}
+	}
+	return ok, failures, nil
+}
+
 // deriveDigest 从 HTML 正文提取摘要（去掉标签，取前120字符）
 func deriveDigest(contentHTML string) string {
 	var sb strings.Builder
@@ -921,22 +1055,4 @@ func deriveDigest(contentHTML string) string {
 		return string(runes[:120])
 	}
 	return text
-}
-
-// SyncAllPushedArticleContents 批量同步所有缺少正文的推送记录
-func (s *JiafangService) SyncAllPushedArticleContents() (int, []string, error) {
-	var logs []models.JiafangPushLog
-	if err := s.db.Where("content IS NULL OR content = ''").Find(&logs).Error; err != nil {
-		return 0, nil, err
-	}
-	ok := 0
-	var failures []string
-	for _, l := range logs {
-		if _, err := s.SyncPushedArticleContent(l.ID); err != nil {
-			failures = append(failures, fmt.Sprintf("#%d %s: %v", l.ID, l.Title, err))
-		} else {
-			ok++
-		}
-	}
-	return ok, failures, nil
 }
