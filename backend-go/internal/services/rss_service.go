@@ -253,25 +253,8 @@ func (s *RssService) fetchRssContent(ctx context.Context, feedURL string) (strin
 	}
 	defer transport.CloseIdleConnections()
 
-	// 设置代理 - 优先从数据库读取，其次使用配置文件
-	proxyEnabled := s.config.Proxy.Enabled
-	proxyURL := s.config.Proxy.URL
-
-	// 从数据库读取最新的代理配置
-	if s.configSvc != nil {
-		if configs, err := s.configSvc.GetAllConfigs(); err == nil {
-			if val, ok := configs["http_proxy_enabled"]; ok && val == "true" {
-				proxyEnabled = true
-			}
-			if val, ok := configs["http_proxy_url"]; ok && val != "" {
-				proxyURL = val
-			} else if val, ok := configs["http_proxy"]; ok && val != "" {
-				proxyURL = val
-			}
-		}
-	}
-
-	if proxyEnabled && proxyURL != "" {
+	// 按域名分流设置代理：仅海外源走代理，国内源保持直连
+	if proxyURL, useProxy := s.proxyForURL(feedURL); useProxy {
 		if pURL, err := url.Parse(proxyURL); err == nil {
 			transport.Proxy = http.ProxyURL(pURL)
 		}
@@ -368,25 +351,8 @@ func (s *RssService) fetchFullContent(ctx context.Context, pageURL string) (stri
 	}
 	defer transport.CloseIdleConnections()
 
-	// 设置代理 - 优先从数据库读取，其次使用配置文件
-	proxyEnabled := s.config.Proxy.Enabled
-	proxyURL := s.config.Proxy.URL
-
-	// 从数据库读取最新的代理配置
-	if s.configSvc != nil {
-		if configs, err := s.configSvc.GetAllConfigs(); err == nil {
-			if val, ok := configs["http_proxy_enabled"]; ok && val == "true" {
-				proxyEnabled = true
-			}
-			if val, ok := configs["http_proxy_url"]; ok && val != "" {
-				proxyURL = val
-			} else if val, ok := configs["http_proxy"]; ok && val != "" {
-				proxyURL = val
-			}
-		}
-	}
-
-	if proxyEnabled && proxyURL != "" {
+	// 按域名分流设置代理：仅海外源走代理，国内源保持直连
+	if proxyURL, useProxy := s.proxyForURL(pageURL); useProxy {
 		if pURL, err := url.Parse(proxyURL); err == nil {
 			transport.Proxy = http.ProxyURL(pURL)
 		}

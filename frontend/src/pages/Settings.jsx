@@ -110,6 +110,7 @@ const Settings = () => {
         noProxy: data.data.no_proxy || '',
         httpProxyEnabled: data.data.http_proxy_enabled === 'true',
         httpProxyUrl: data.data.http_proxy_url || '',
+        proxyDomains: data.data.proxy_domains || '',
         wechatMpAppId: data.data.wechat_mp_app_id || '',
         wechatMpAppSecret: data.data.wechat_mp_app_secret || '',
       });
@@ -739,7 +740,7 @@ const Settings = () => {
           <Title level={4}>网络代理配置（可选）</Title>
           <Alert
             message="代理配置说明"
-            description="如果当前网络环境需要代理才能访问外网，请填写以下代理设置；不需要时保持为空即可。"
+            description="仅海外域名走代理（YouTube、Substack、GitHub、Medium、Latent Space 等），国内 RSS 源保持直连，不影响内网 LLM 与公众号推送。可在下方自定义走代理的海外域名。"
             type="info"
             showIcon
             style={{ marginBottom: 16 }}
@@ -766,6 +767,13 @@ const Settings = () => {
             ]}
           >
             <Input placeholder="http://proxy.example.com:8080" />
+          </Form.Item>
+          <Form.Item
+            name="proxyDomains"
+            label="走代理的海外域名（逗号分隔）"
+            extra="仅列表中的域名及其子域名走代理，其余 RSS 源保持直连；内置包含 youtube.com、substack.com、github.com、openai.com 等海外站点，留空则使用内置列表"
+          >
+            <Input.TextArea rows={2} placeholder="youtube.com, substack.com, latent.space" />
           </Form.Item>
           <Form.Item
             name="httpProxy"

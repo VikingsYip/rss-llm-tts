@@ -112,6 +112,7 @@ func (h *ConfigHandler) SaveSystemSettings(c *gin.Context) {
 		"noProxy":           "no_proxy",
 		"httpProxyEnabled":  "http_proxy_enabled",
 		"httpProxyUrl":     "http_proxy_url",
+		"proxyDomains":      "proxy_domains",
 		"rssFetchInterval":  "rss_fetch_interval",
 		"newsRetentionHours": "news_retention_hours",
 		"dialogueNewsCount": "dialogue_news_count",

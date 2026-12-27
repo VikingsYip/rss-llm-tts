@@ -234,7 +234,7 @@ func (s *JiafangService) GenerateReport(newsIDs []uint, hours int) (*models.Jiaf
 			Form            string   `json:"form"`
 		} `json:"items"`
 	}
-	if err := json.Unmarshal([]byte(stripJSONFence(result)), &parsed); err != nil {
+	if err := parseJSONLoose(result, &parsed); err != nil {
 		return nil, fmt.Errorf("解析选题报告JSON失败: %v", err)
 	}
 
@@ -390,6 +390,10 @@ func (s *JiafangService) PublishItem(reportID uint, index int, form string) (str
 		}
 	}
 
+	// 按「甲方视觉」技能规范统一摘要与品牌介绍声明（须在插入文中图/品牌声明前提取摘要）
+	digest = normalizeJiafangDigest(digest, htmlContent, title)
+	htmlContent = ensureJiafangBrandFooter(htmlContent)
+
 	// 文中两张图：引用系统设置中的图片生成模型，生成后上传微信正文图床
 	// 图片模型未配置或调用失败时降级为无图正文，不阻断推文推送
 	inlineURLs, inlineErr := s.generateInlineImageURLs(item, title)
@@ -490,7 +494,7 @@ func (s *JiafangService) generateDialogue(item *TopicItem, news *models.News) (*
 	}
 
 	var dlg JiafangDialogueResult
-	if err := json.Unmarshal([]byte(stripJSONFence(result)), &dlg); err != nil {
+	if err := parseJSONLoose(result, &dlg); err != nil {
 		return nil, fmt.Errorf("解析对话稿JSON失败: %v", err)
 	}
 	if len(dlg.Rounds) < 4 {
@@ -517,7 +521,7 @@ func (s *JiafangService) generateArticle(item *TopicItem, news *models.News) (*J
 4. "先说结论"块：1-3条核心判断
 5. 若干 <h2> 小节：商业逻辑 / 组织与流程 / 落地路径，短段落、手机端友好
 6. 收尾金句：一句有记忆点的判断
-7. 品牌页脚：甲方视觉 | 不看热闹，看落地
+7. 不要自行生成品牌页脚，系统会在文末自动追加标准「关于「甲方视觉」公众号」品牌介绍声明
 
 ## 排版要求
 - 只用内联样式（公众号不支持样式表）
@@ -525,14 +529,18 @@ func (s *JiafangService) generateArticle(item *TopicItem, news *models.News) (*J
 - 关键判断用深色/金色强调卡片（圆角、内边距）
 - 段落短，避免大段文字
 - 禁止"赋能""闭环""抓手""随着……发展"等AI腔
+- HTML 正文中的引号统一用中文引号「」或“”，禁止出现未转义的英文双引号，以免破坏 JSON 格式
+
+## 摘要规范
+%s
 
 ## 输出格式
 只输出如下JSON，不要其他文字：
 {
   "title": "最终标题",
-  "digest": "摘要，120字以内",
+  "digest": "一句话摘要，40字以内",
   "html": "<section>...</section>"
-}`, item.SourceTitle, item.Source, item.Angle, item.Summary, strings.Join(item.CandidateTitles, " / "))
+}`, item.SourceTitle, item.Source, item.Angle, item.Summary, strings.Join(item.CandidateTitles, " / "), jiafangDigestGuide)
 
 	systemPrompt := `你是"甲方视觉"公众号的文章写手，擅长把行业新闻改写成有甲方落地判断的公众号长文。你输出严格遵循用户要求的JSON格式，html字段是完整的内联样式HTML。`
 
@@ -542,7 +550,7 @@ func (s *JiafangService) generateArticle(item *TopicItem, news *models.News) (*J
 	}
 
 	var art JiafangArticleResult
-	if err := json.Unmarshal([]byte(stripJSONFence(result)), &art); err != nil {
+	if err := parseJSONLoose(result, &art); err != nil {
 		return nil, fmt.Errorf("解析公众号长文JSON失败: %v", err)
 	}
 	if art.HTML == "" {
@@ -582,7 +590,7 @@ func (s *JiafangService) generateMonologue(item *TopicItem, news *models.News) (
 	}
 
 	var mono JiafangMonologueResult
-	if err := json.Unmarshal([]byte(stripJSONFence(result)), &mono); err != nil {
+	if err := parseJSONLoose(result, &mono); err != nil {
 		return nil, fmt.Errorf("解析口播稿JSON失败: %v", err)
 	}
 	if mono.Text == "" {
@@ -740,8 +748,8 @@ func buildJiafangDialogueHTML(title string, rounds []Round, news *models.News) s
 			bg, border, color, html.EscapeString(r.Speaker), html.EscapeString(r.Text)))
 	}
 
-	// 品牌页脚
-	sb.WriteString(`<p style="color:#999;font-size:12px;text-align:center;margin:20px 0 0 0;">甲方视觉 ｜ 不看热闹，看落地</p>`)
+	// 品牌介绍声明（甲方视觉技能标准页脚，每篇必加）
+	sb.WriteString(jiafangBrandFooterHTML)
 	sb.WriteString(`</section>`)
 	return sb.String()
 }
@@ -763,7 +771,7 @@ func buildMonologueHTML(title, text string, news *models.News) string {
 		}
 		sb.WriteString(fmt.Sprintf(`<p style="margin:10px 0;line-height:1.8;color:#333;font-size:15px;">%s</p>`, html.EscapeString(para)))
 	}
-	sb.WriteString(`<p style="color:#999;font-size:12px;text-align:center;margin:20px 0 0 0;">甲方视觉 ｜ 不看热闹，看落地</p>`)
+	sb.WriteString(jiafangBrandFooterHTML)
 	sb.WriteString(`</section>`)
 	return sb.String()
 }
