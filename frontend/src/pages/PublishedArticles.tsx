@@ -1,10 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
-  Card, Table, Button, Space, Tag, Drawer, Typography, message, Input, Select,
+  Card, Table, Button, Space, Tag, Typography, message, Input, Select,
   Alert, Spin, Empty, Divider,
 } from 'antd';
 import {
-  EyeOutlined, ReloadOutlined, SyncOutlined, SearchOutlined,
+  ArrowLeftOutlined, EyeOutlined, ReloadOutlined, SyncOutlined, SearchOutlined,
 } from '@ant-design/icons';
 
 const { Title, Text } = Typography;
@@ -22,9 +22,33 @@ const PublishedArticles = () => {
   const [syncingAll, setSyncingAll] = useState(false);
   const [keyword, setKeyword] = useState('');
   const [formFilter, setFormFilter] = useState('');
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
+  const [activeId, setActiveId] = useState(null);
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [barLeft, setBarLeft] = useState(0);
+  const [barHeight, setBarHeight] = useState(64);
+  const barRef = useRef(null);
+
+  // 固定返回栏与左侧主内容区对齐（侧边栏展开/折叠、手机端自动适配）
+  useEffect(() => {
+    if (activeId === null) return;
+    const updateLayout = () => {
+      const layout = document.querySelector('.main-layout');
+      setBarLeft(layout ? layout.getBoundingClientRect().left : 0);
+      if (barRef.current) setBarHeight(barRef.current.offsetHeight);
+    };
+    updateLayout();
+    window.addEventListener('resize', updateLayout);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateLayout) : null;
+    const layout = document.querySelector('.main-layout');
+    if (ro && layout) ro.observe(layout);
+    return () => {
+      window.removeEventListener('resize', updateLayout);
+      if (ro) ro.disconnect();
+    };
+  }, [activeId]);
 
   const fetchArticles = async () => {
     setLoading(true);
@@ -48,8 +72,7 @@ const PublishedArticles = () => {
     fetchArticles();
   }, []);
 
-  const openDetail = async (id) => {
-    setDrawerOpen(true);
+  const loadDetail = async (id) => {
     setDetailLoading(true);
     setDetail(null);
     try {
@@ -68,6 +91,23 @@ const PublishedArticles = () => {
     }
   };
 
+  useEffect(() => {
+    if (activeId !== null) {
+      loadDetail(activeId);
+    }
+  }, [activeId]);
+
+  const openDetail = (id) => {
+    setActiveId(id);
+    window.scrollTo(0, 0);
+  };
+
+  const backToList = () => {
+    setActiveId(null);
+    setDetail(null);
+    window.scrollTo(0, 0);
+  };
+
   const syncOne = async (id) => {
     setSyncingId(id);
     try {
@@ -76,7 +116,7 @@ const PublishedArticles = () => {
       if (data.success) {
         message.success('正文已从微信草稿箱同步');
         fetchArticles();
-        if (drawerOpen && detail && detail.id === id) {
+        if (activeId === id) {
           setDetail(data.article);
         }
       } else {
@@ -102,7 +142,7 @@ const PublishedArticles = () => {
           message.success(`同步完成：共 ${data.synced} 篇`);
         }
         fetchArticles();
-        if (drawerOpen && detail) openDetail(detail.id);
+        if (activeId !== null) loadDetail(activeId);
       } else {
         message.error(data.error || '批量同步失败');
       }
@@ -181,6 +221,106 @@ const PublishedArticles = () => {
     },
   ];
 
+  // 详情页：页面头部固定「返回列表」，无需刷新即可回到列表
+  if (activeId !== null) {
+    return (
+      <div style={{ padding: '24px', paddingTop: barHeight + 16 }}>
+        <div ref={barRef} className="published-detail-bar" style={{ left: barLeft }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, maxWidth: 1200, margin: '0 auto' }}>
+            <Button
+              type="primary"
+              size="large"
+              icon={<ArrowLeftOutlined />}
+              onClick={backToList}
+              style={{ flexShrink: 0 }}
+            >
+              返回列表
+            </Button>
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div style={{
+                fontWeight: 600,
+                fontSize: 16,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}>
+                {detail ? detail.title : '文章正文'}
+              </div>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                已推送公众号文章 · 正文详情
+              </Text>
+            </div>
+            {detail && !detail.content && (
+              <Button
+                icon={<SyncOutlined />}
+                loading={syncingId === detail.id}
+                onClick={() => syncOne(detail.id)}
+                style={{ flexShrink: 0 }}
+              >
+                同步正文
+              </Button>
+            )}
+          </div>
+        </div>
+
+        <Card style={{ maxWidth: 1200, margin: '0 auto' }}>
+          {detailLoading ? (
+            <div style={{ textAlign: 'center', padding: 60 }}><Spin size="large" /></div>
+          ) : detail ? (
+            <div>
+              <Space wrap size={4} style={{ marginBottom: 12 }}>
+                {detail.form && <Tag color={formColor[detail.form] || 'default'}>{detail.form}</Tag>}
+                <Tag color={detail.content ? 'success' : 'warning'}>
+                  {detail.content ? '已保存正文' : '暂无本地正文'}
+                </Tag>
+              </Space>
+              <p><Text type="secondary">推送时间：{detail.pushedAt ? new Date(detail.pushedAt).toLocaleString() : '-'}</Text></p>
+              {detail.sourceTitle && <p><Text type="secondary">原始素材：{detail.sourceTitle}</Text></p>}
+              <p style={{ wordBreak: 'break-all' }}><Text type="secondary">草稿 media_id：{detail.mediaId || '-'}</Text></p>
+              {detail.digest && (
+                <>
+                  <Divider orientation="left" style={{ margin: '12px 0' }}>摘要</Divider>
+                  <Text type="secondary" style={{ fontSize: 13 }}>{detail.digest.slice(0, 400)}</Text>
+                </>
+              )}
+              <Divider orientation="left" style={{ margin: '16px 0' }}>公众号正文</Divider>
+              {detail.content ? (
+                <div
+                  className="published-article-html"
+                  dangerouslySetInnerHTML={{ __html: detail.content }}
+                />
+              ) : (
+                <div style={{ textAlign: 'center', padding: '40px 0' }}>
+                  <Alert
+                    type="warning"
+                    showIcon
+                    message="这篇文章推送时未保存正文"
+                    description="可点击下方按钮从微信草稿箱按 media_id 拉回全文（需公众号凭证有效且 IP 在白名单内）。"
+                  />
+                  <Button
+                    type="primary"
+                    icon={<SyncOutlined />}
+                    style={{ marginTop: 16 }}
+                    loading={syncingId === detail.id}
+                    onClick={() => syncOne(detail.id)}
+                  >
+                    从微信草稿箱同步此文
+                  </Button>
+                </div>
+              )}
+              <Divider style={{ margin: '24px 0 16px' }} />
+              <Button type="primary" size="large" icon={<ArrowLeftOutlined />} onClick={backToList}>
+                返回列表
+              </Button>
+            </div>
+          ) : (
+            <Empty description="未找到文章" />
+          )}
+        </Card>
+      </div>
+    );
+  }
+
   return (
     <div style={{ padding: '24px' }}>
       <Card style={{ marginBottom: 16 }}>
@@ -215,14 +355,14 @@ const PublishedArticles = () => {
             placeholder="搜索成稿标题 / 原始素材 / media_id"
             style={{ width: 320 }}
             value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
+            onChange={(e) => { setKeyword(e.target.value); setPage(1); }}
           />
           <Select
             style={{ width: 150 }}
             placeholder="全部形态"
             allowClear
             value={formFilter || undefined}
-            onChange={(v) => setFormFilter(v || '')}
+            onChange={(v) => { setFormFilter(v || ''); setPage(1); }}
             options={[
               { value: '公众号长文', label: '公众号长文' },
               { value: '单人口播', label: '单人口播' },
@@ -237,68 +377,16 @@ const PublishedArticles = () => {
           rowKey="id"
           loading={loading}
           size="small"
-          pagination={{ pageSize: 15, showSizeChanger: true }}
+          pagination={{
+            current: page,
+            pageSize,
+            showSizeChanger: true,
+            onChange: (p, ps) => { setPage(p); setPageSize(ps); },
+          }}
           scroll={{ x: 1000 }}
           locale={{ emptyText: <Empty description="暂无已推送的公众号文章" /> }}
         />
       </Card>
-
-      <Drawer
-        title={detail ? detail.title : '文章正文'}
-        placement="right"
-        width={760}
-        open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-      >
-        {detailLoading ? (
-          <div style={{ textAlign: 'center', padding: 60 }}><Spin size="large" /></div>
-        ) : detail ? (
-          <div>
-            <Space wrap size={4} style={{ marginBottom: 12 }}>
-              {detail.form && <Tag color={formColor[detail.form] || 'default'}>{detail.form}</Tag>}
-              <Tag color={detail.hasContent !== false && detail.content ? 'success' : 'warning'}>
-                {detail.content ? '已保存正文' : '暂无本地正文'}
-              </Tag>
-            </Space>
-            <p><Text type="secondary">推送时间：{detail.pushedAt ? new Date(detail.pushedAt).toLocaleString() : '-'}</Text></p>
-            {detail.sourceTitle && <p><Text type="secondary">原始素材：{detail.sourceTitle}</Text></p>}
-            <p style={{ wordBreak: 'break-all' }}><Text type="secondary">草稿 media_id：{detail.mediaId || '-'}</Text></p>
-            {detail.digest && (
-              <>
-                <Divider orientation="left" style={{ margin: '12px 0' }}>摘要</Divider>
-                <Text type="secondary" style={{ fontSize: 13 }}>{detail.digest.slice(0, 400)}</Text>
-              </>
-            )}
-            <Divider orientation="left" style={{ margin: '16px 0' }}>公众号正文</Divider>
-            {detail.content ? (
-              <div
-                className="published-article-html"
-                dangerouslySetInnerHTML={{ __html: detail.content }}
-              />
-            ) : (
-              <div style={{ textAlign: 'center', padding: '40px 0' }}>
-                <Alert
-                  type="warning"
-                  showIcon
-                  message="这篇文章推送时未保存正文"
-                  description="可点击下方按钮从微信草稿箱按 media_id 拉回全文（需公众号凭证有效且 IP 在白名单内）。"
-                />
-                <Button
-                  type="primary"
-                  icon={<SyncOutlined />}
-                  style={{ marginTop: 16 }}
-                  loading={syncingId === detail.id}
-                  onClick={() => syncOne(detail.id)}
-                >
-                  从微信草稿箱同步此文
-                </Button>
-              </div>
-            )}
-          </div>
-        ) : (
-          <Empty description="未找到文章" />
-        )}
-      </Drawer>
     </div>
   );
 };

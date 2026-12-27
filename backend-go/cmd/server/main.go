@@ -70,6 +70,11 @@ func main() {
 	wechatMPHandler := handlers.NewWeChatMPHandler(wechatMPService)
 	dailyTaskHandler := handlers.NewDailyTaskHandler(dailyTaskService, scheduler)
 	jiafangHandler := handlers.NewJiafangHandler(jiafangService)
+	authHandler := handlers.NewAuthHandler(db)
+	// 初始化登录账号（仅当账号不存在时创建，密码来自 AUTH_USER / AUTH_PASSWORD）
+	if err := authHandler.EnsureUser(os.Getenv("AUTH_USER"), os.Getenv("AUTH_PASSWORD")); err != nil {
+		log.Error().Err(err).Msg("初始化登录账号失败")
+	}
 
 	r.GET("/health", func(c *gin.Context) {
 		c.JSON(200, gin.H{
@@ -82,8 +87,25 @@ func main() {
 
 	r.Static("/uploads", cfg.Storage.UploadPath)
 
+	// nginx auth_request 内部校验端点
+	r.GET("/auth/verify", authHandler.Verify)
+
 	api := r.Group("/api")
 	{
+		// 认证路由（放行：验证码、登录、登出、登录状态）
+		auth := api.Group("/auth")
+		{
+			auth.GET("/captcha", authHandler.Captcha)
+			auth.POST("/login", authHandler.Login)
+			auth.POST("/logout", authHandler.Logout)
+			auth.GET("/me", authHandler.Me)
+		}
+		// 微信服务器回调（无浏览器 Cookie，放行）
+		r.GET("/api/wechat-mp/callback", wechatMPHandler.VerifyServer)
+
+		// 以下所有业务 API 均需登录
+		api.Use(middleware.AuthRequired())
+
 		rss := api.Group("/rss")
 		{
 			rss.GET("/feeds", rssHandler.GetFeeds)
@@ -168,7 +190,6 @@ func main() {
 			wechat.POST("/dialogue/:id/push", wechatMPHandler.PushDialogueAsText)
 			wechat.POST("/dialogue/:id/draft", wechatMPHandler.PushDialogueToDraft)
 			wechat.POST("/drafts/article", wechatMPHandler.CreateArticleDraft)
-			wechat.GET("/callback", wechatMPHandler.VerifyServer)
 			wechat.POST("/test-token", wechatMPHandler.TestToken)
 		}
 
