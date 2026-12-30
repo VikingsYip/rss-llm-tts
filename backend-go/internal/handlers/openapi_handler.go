@@ -311,7 +311,7 @@ func (h *OpenAPIHandler) OpenAPISpec(c *gin.Context) {
     "description": "微信公众号「甲方视觉」已发布文章数据源：甲方/乙方视角的 AI 商业观察（公众号长文、对话稿、单人口播）。无需鉴权。请调用方在请求头 X-Agent-Name 自报 Agent 名称（或加 ?agent= 参数），用于调用统计。每次调用会记录 IP、时间、Agent 名称。内容版权归原作者，使用请注明来源「甲方视觉」公众号。",
     "version": "1.0.0"
   },
-  "servers": [{"url": "%s"}],
+  "servers": [{"url": "https://rss.bottledream.ml/open/v1"}, {"url": "%s"}],
   "tags": [
     {"name": "articles", "description": "已推送文章"},
     {"name": "stats", "description": "调用统计"}
