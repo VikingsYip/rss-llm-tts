@@ -95,7 +95,9 @@ func (h *ConfigHandler) SaveSystemSettings(c *gin.Context) {
 		"llmApiUrl":         "llm_api_url",
 		"llmApiKey":         "llm_api_key",
 		"llmModel":          "llm_model",
-		"ttsProvider":       "tts_provider",
+		"imageLlmApiUrl":    "image_llm_api_url",
+		"imageLlmApiKey":    "image_llm_api_key",
+		"imageLlmModel":     "image_llm_model",
 		"ttsApiUrl":         "tts_api_url",
 		"ttsAppId":          "tts_app_id",
 		"ttsApiKey":         "tts_api_key",
@@ -109,10 +111,13 @@ func (h *ConfigHandler) SaveSystemSettings(c *gin.Context) {
 		"noProxy":           "no_proxy",
 		"httpProxyEnabled":  "http_proxy_enabled",
 		"httpProxyUrl":     "http_proxy_url",
+		"proxyDomains":      "proxy_domains",
 		"rssFetchInterval":  "rss_fetch_interval",
 		"newsRetentionHours": "news_retention_hours",
 		"dialogueNewsCount": "dialogue_news_count",
 		"dialogueRounds":    "dialogue_rounds",
+		"wechatMpAppId":     "wechat_mp_app_id",
+		"wechatMpAppSecret": "wechat_mp_app_secret",
 	}
 
 	// 构建要保存的配置
@@ -146,6 +151,21 @@ func (h *ConfigHandler) DeleteConfig(c *gin.Context) {
 // TestLLM 测试LLM连接
 func (h *ConfigHandler) TestLLM(c *gin.Context) {
 	result, err := h.configService.TestLLM()
+	if err != nil {
+		Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	Success(c, result)
+}
+
+// TestImageLLM 测试图片生成模型连接
+func (h *ConfigHandler) TestImageLLM(c *gin.Context) {
+	var input map[string]string
+	_ = c.ShouldBindJSON(&input)
+
+	imageSvc := services.NewImageLLMService(h.configService.GetDB())
+	result, err := imageSvc.TestImageLLM(input)
 	if err != nil {
 		Error(c, http.StatusInternalServerError, err.Error())
 		return

@@ -17,50 +17,67 @@ import (
 )
 
 func main() {
+	// 初始化日志
 	middleware.InitLogger("./logs")
-	log.Info().Msg("=== RSS-LLM-TTS Backend (Go) Starting ===")
+	log.Info().Msg("=== RSS-LLM-TTS Backend (Go) 启动中 ===")
 
+	// 加载配置
 	cfg, err := config.LoadConfig()
 	if err != nil {
-		log.Fatal().Err(err).Msg("failed to load config")
+		log.Fatal().Err(err).Msg("配置加载失败")
 		return
 	}
 
-	log.Info().Msg("connecting to database")
+	// 等待数据库连接
+	log.Info().Msg("正在连接数据库...")
 	if err := config.WaitForDB(cfg.GetDSN(), 10, 3*time.Second); err != nil {
-		log.Fatal().Err(err).Msg("database connection failed")
+		log.Fatal().Err(err).Msg("数据库连接失败")
 		return
 	}
 
+	// 初始化数据库
 	db, err := database.InitDB(cfg)
 	if err != nil {
-		log.Fatal().Err(err).Msg("failed to initialize database")
+		log.Fatal().Err(err).Msg("数据库初始化失败")
 		return
 	}
 	defer database.CloseDB()
 
+	// 初始化服务
 	configService := services.NewConfigService(db, cfg)
 	newsService := services.NewNewsService(db)
 	rssService := services.NewRssService(db, cfg, configService)
+	// 初始化任务日志服务
 	jobLogService := services.NewJobLogService(db)
+	// 初始化微信公众号服务
 	wechatMPService := services.NewWeChatMPService(db)
+	// 获取配置供各服务使用
 	appConfigs, _ := configService.GetAllConfigs()
 	llmService := services.NewLLMService(db, cfg, appConfigs)
 	ttsService := services.NewTTSService(db, cfg, appConfigs)
 	dialogueService := services.NewDialogueService(db, llmService, ttsService, newsService, configService)
+	// 初始化每日任务服务
 	dailyTaskService := services.NewDailyTaskService(db, llmService, wechatMPService, cfg)
+	// 初始化甲方视觉服务（每日选题报告 + 公众号草稿推送）
+	jiafangService := services.NewJiafangService(db, llmService, wechatMPService, cfg.Storage.UploadPath)
 
+	// 初始化调度器
 	scheduler := services.NewScheduler(rssService, jobLogService, dailyTaskService)
 	if err := scheduler.Start(); err != nil {
-		log.Error().Err(err).Msg("failed to start scheduler")
+		log.Error().Err(err).Msg("调度器启动失败")
 	}
 
+	// 启动内存监控
 	services.StartMemoryMonitor(5 * time.Minute)
 
+	// 创建Gin引擎
 	r := gin.Default()
+
+	// 添加中间件
 	r.Use(middleware.CORS())
 	r.Use(middleware.Logger())
 
+	// 创建处理器
 	rssHandler := handlers.NewRssHandler(rssService, newsService)
 	newsHandler := handlers.NewNewsHandler(newsService)
 	dialogueHandler := handlers.NewDialogueHandler(dialogueService)
@@ -68,20 +85,45 @@ func main() {
 	jobHandler := handlers.NewJobHandler(jobLogService)
 	wechatMPHandler := handlers.NewWeChatMPHandler(wechatMPService)
 	dailyTaskHandler := handlers.NewDailyTaskHandler(dailyTaskService, scheduler)
+	jiafangHandler := handlers.NewJiafangHandler(jiafangService)
+	authHandler := handlers.NewAuthHandler(db)
+	openAPIHandler := handlers.NewOpenAPIHandler(db)
+	// 初始化登录账号（仅当账号不存在时创建，密码来自 AUTH_USER / AUTH_PASSWORD）
+	if err := authHandler.EnsureUser(os.Getenv("AUTH_USER"), os.Getenv("AUTH_PASSWORD")); err != nil {
+		log.Error().Err(err).Msg("初始化登录账号失败")
+	}
 
+	// 健康检查
 	r.GET("/health", func(c *gin.Context) {
 		c.JSON(200, gin.H{
 			"success":   true,
-			"message":   "service is running",
+			"message":   "服务运行正常",
 			"timestamp": time.Now().Format(time.RFC3339),
 			"version":   "Go 1.0",
 		})
 	})
 
-	r.Static("/uploads", cfg.Storage.UploadPath)
+	// nginx auth_request 内部校验端点
+	r.GET("/auth/verify", authHandler.Verify)
 
+	// API路由
 	api := r.Group("/api")
 	{
+		// 认证路由（放行：验证码、登录、登出、登录状态）
+		auth := api.Group("/auth")
+		{
+			auth.GET("/captcha", authHandler.Captcha)
+			auth.POST("/login", authHandler.Login)
+			auth.POST("/logout", authHandler.Logout)
+			auth.GET("/me", authHandler.Me)
+		}
+		// 微信服务器回调（无浏览器 Cookie，放行）
+		r.GET("/api/wechat-mp/callback", wechatMPHandler.VerifyServer)
+
+		// 以下所有业务 API 均需登录
+		api.Use(middleware.AuthRequired())
+
+		// RSS路由
 		rss := api.Group("/rss")
 		{
 			rss.GET("/feeds", rssHandler.GetFeeds)
@@ -112,6 +154,7 @@ func main() {
 				}
 				handlers.Success(c, gin.H{"message": "任务已触发"})
 			})
+			// 任务日志路由
 			rss.GET("/job-logs", jobHandler.GetLogs)
 			rss.GET("/job-logs/:id", jobHandler.GetLogByID)
 			rss.GET("/job-logs/stats", jobHandler.GetStats)
@@ -122,6 +165,7 @@ func main() {
 			})
 		}
 
+		// 新闻路由
 		news := api.Group("/news")
 		{
 			news.GET("", newsHandler.GetNews)
@@ -133,6 +177,7 @@ func main() {
 			news.GET("/stats/categories", newsHandler.GetCategoryStats)
 		}
 
+		// 对话路由
 		dialogue := api.Group("/dialogue")
 		{
 			dialogue.POST("", dialogueHandler.CreateDialogue)
@@ -144,30 +189,32 @@ func main() {
 			dialogue.GET("/stats/overview", dialogueHandler.GetDialogueStats)
 		}
 
-		configGroup := api.Group("/config")
+		// 配置路由
+		config := api.Group("/config")
 		{
-			configGroup.GET("", configHandler.GetConfigs)
-			configGroup.PUT("", configHandler.UpdateConfig)
-			configGroup.PUT("/batch", configHandler.BatchUpdateConfig)
-			configGroup.POST("/system", configHandler.SaveSystemSettings)
-			configGroup.GET("/:key", configHandler.GetConfig)
-			configGroup.DELETE("/:key", configHandler.DeleteConfig)
-			configGroup.POST("/test/llm", configHandler.TestLLM)
-			configGroup.POST("/test/tts", configHandler.TestTTS)
-			configGroup.POST("/test/proxy", configHandler.TestProxy)
+			config.GET("", configHandler.GetConfigs)
+			config.PUT("", configHandler.UpdateConfig)
+			config.PUT("/batch", configHandler.BatchUpdateConfig)
+			config.POST("/system", configHandler.SaveSystemSettings)
+			config.GET("/:key", configHandler.GetConfig)
+			config.DELETE("/:key", configHandler.DeleteConfig)
+			config.POST("/test/llm", configHandler.TestLLM)
+			config.POST("/test/image-llm", configHandler.TestImageLLM)
+			config.POST("/test/tts", configHandler.TestTTS)
+			config.POST("/test/proxy", configHandler.TestProxy)
 		}
 
+		// 微信公众号配置
 		wechat := api.Group("/wechat-mp")
 		{
 			wechat.GET("/config", wechatMPHandler.GetConfig)
 			wechat.POST("/config", wechatMPHandler.SaveConfig)
 			wechat.POST("/test", wechatMPHandler.TestSend)
-			wechat.POST("/dialogue/:id/push", wechatMPHandler.PushDialogueAsText)
-			wechat.POST("/dialogue/:id/draft", wechatMPHandler.PushDialogueToDraft)
-			wechat.POST("/drafts/article", wechatMPHandler.CreateArticleDraft)
-			wechat.GET("/callback", wechatMPHandler.VerifyServer)
+			wechat.POST("/test-token", wechatMPHandler.TestToken)
+			wechat.POST("/dialogue/:id/push", wechatMPHandler.PushDialogueToDraft)
 		}
 
+		// 每日定时任务配置
 		dailyTask := api.Group("/daily-task")
 		{
 			dailyTask.GET("/config", dailyTaskHandler.GetConfig)
@@ -175,22 +222,53 @@ func main() {
 			dailyTask.POST("/trigger", dailyTaskHandler.Trigger)
 			dailyTask.GET("/logs", dailyTaskHandler.GetLogs)
 		}
+
+		// 甲方视觉路由（每日选题报告 + 公众号草稿推送）
+		jiafang := api.Group("/jiafang")
+		{
+			jiafang.POST("/report", jiafangHandler.GenerateReport)
+			jiafang.GET("/reports", jiafangHandler.ListReports)
+			jiafang.GET("/reports/:id", jiafangHandler.GetReport)
+			jiafang.GET("/candidates", jiafangHandler.Candidates)
+			jiafang.POST("/publish", jiafangHandler.PublishItem)
+			jiafang.POST("/run-daily", jiafangHandler.RunDaily)
+			jiafang.GET("/pushed", jiafangHandler.ListPushedArticles)
+			jiafang.POST("/pushed/sync-all", jiafangHandler.SyncAllPushedArticles)
+			jiafang.GET("/pushed/:id", jiafangHandler.GetPushedArticle)
+			jiafang.POST("/pushed/:id/sync", jiafangHandler.SyncPushedArticle)
+		}
 	}
 
-	addr := fmt.Sprintf(":%s", cfg.Server.Port)
-	log.Info().Str("addr", addr).Msg("server started")
+	// 开放 API（免登录，供其他 Agent 调用；调用会记入 openapi_call_logs）
+	open := r.Group("/open/v1")
+	{
+		open.GET("/overview", openAPIHandler.Overview)
+		open.GET("/articles", openAPIHandler.ListArticles)
+		open.GET("/articles/:id", openAPIHandler.GetArticle)
+		open.GET("/search", openAPIHandler.Search)
+		open.GET("/stats/calls", openAPIHandler.CallStats)
+		open.GET("/openapi.json", openAPIHandler.OpenAPISpec)
+	}
 
+	// 启动服务器
+	addr := fmt.Sprintf(":%s", cfg.Server.Port)
+	log.Info().Str("addr", addr).Msg("服务器启动成功")
+
+	// 优雅关闭
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 
 	go func() {
 		if err := r.Run(addr); err != nil {
-			log.Fatal().Err(err).Msg("server failed")
+			log.Fatal().Err(err).Msg("服务器启动失败")
 		}
 	}()
 
 	<-quit
-	log.Info().Msg("shutting down server")
+	log.Info().Msg("正在关闭服务器...")
+
+	// 停止调度器
 	scheduler.Stop()
-	log.Info().Msg("server stopped")
+
+	log.Info().Msg("服务器已关闭")
 }
