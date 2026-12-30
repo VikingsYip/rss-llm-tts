@@ -26,9 +26,14 @@ frontend/dist/
 
 # Local environment and runtime files
 .env
+.env.before-db-config.*
 *.log
 nul
 .claude/
+
+# Compiled Go binary (built output — use `go build ./cmd/server`)
+backend-go/server
+backend-go/server.exe
 
 # Generated media and uploads
 uploads/
