@@ -227,7 +227,6 @@ const Settings = () => {
       message.error('测试TTS连接失败');
     }
   };
-
   // 验证公众号凭证（先保存当前输入，再调用微信 access_token 接口）
   const handleTestWeChat = async () => {
     const values = form.getFieldsValue(['wechatMpAppId', 'wechatMpAppSecret']);
@@ -265,8 +264,7 @@ const Settings = () => {
     }
   };
 
-  // 重置为默认值
-  const handleReset = async () => {
+  // 重置为默认值  const handleReset = async () => {
     try {
       const response = await fetch('/api/config/reset', {
         method: 'POST',
@@ -295,8 +293,7 @@ const Settings = () => {
         <div>
           <Alert
             message="API配置说明"
-            description="大语言模型分为「文本推理模型」与「图片生成模型」两套，均保存在 MySQL 系统设置中（API 密钥加密存储）。文本模型用于选题报告、对话与成稿；图片模型用于生成微信公众号推文的两张文中图。科大讯飞 TTS 需要 WebSocket 连接，请按格式 'appId:apiKey:apiSecret' 配置密钥。"
-            type="info"
+            description="大语言模型分为「文本推理模型」与「图片生成模型」两套，均保存在 MySQL 系统设置中（API 密钥加密存储）。文本模型用于选题报告、对话与成稿；图片模型用于生成微信公众号推文的两张文中图。科大讯飞 TTS 需要 WebSocket 连接，请按格式 'appId:apiKey:apiSecret' 配置密钥。"            type="info"
             showIcon
             style={{ marginBottom: 16 }}
           />
@@ -437,15 +434,13 @@ const Settings = () => {
           <Title level={4}>微信公众号推送配置</Title>
           <Alert
             message="模型配置位置"
-            description="文本推理模型与图片生成模型（各含 URL、API 密钥、模型名称）已拆分为两组，位于「API配置」标签页，均保存在 MySQL 系统设置中。"
-            type="info"
+            description="文本推理模型与图片生成模型（各含 URL、API 密钥、模型名称）已拆分为两组，位于「API配置」标签页，均保存在 MySQL 系统设置中。"            type="info"
             showIcon
             style={{ marginBottom: 16 }}
           />
           <Alert
             message="公众号凭证说明"
-            description="此处配置的 AppID 与 AppSecret 保存在 MySQL 系统设置中（AppSecret 加密存储），优先级高于旧版公众号配置，甲方视觉选题报告推送时直接读取。请确保公众号 IP 白名单包含本机公网出口 IP（当前直连出口：120.87.142.192）。"
-            type="info"
+            description="此处配置的 AppID 与 AppSecret 保存在 MySQL 系统设置中（AppSecret 加密存储），优先级高于旧版公众号配置，甲方视觉选题报告推送时直接读取。请确保公众号 IP 白名单包含本机公网出口 IP（当前直连出口：120.87.142.192）。"            type="info"
             showIcon
             style={{ marginBottom: 16 }}
           />
@@ -471,8 +466,7 @@ const Settings = () => {
 
           <Divider />
 
-          <Title level={4}>RSS抓取配置</Title>
-          <Form.Item
+          <Title level={4}>RSS抓取配置</Title>          <Form.Item
             name="rssFetchInterval"
             label="RSS抓取间隔(毫秒)"
             rules={[{ required: true, message: '请输入抓取间隔' }]}
@@ -510,8 +504,7 @@ const Settings = () => {
           <Title level={4}>网络代理配置（可选）</Title>
           <Alert
             message="代理配置说明"
-            description="RSS 抓取按域名分流：开启代理后，只有海外域名（内置列表 + 下方自定义域名）走代理，国内源保持直连。代理仅用于 RSS 抓取，不影响 LLM 与公众号推送。"
-            type="info"
+            description="RSS 抓取按域名分流：开启代理后，只有海外域名（内置列表 + 下方自定义域名）走代理，国内源保持直连。代理仅用于 RSS 抓取，不影响 LLM 与公众号推送。"            type="info"
             showIcon
             style={{ marginBottom: 16 }}
           />

@@ -723,7 +723,6 @@ func (s *WeChatMPService) GetDraftByMediaID(mediaID string) (*WeChatDraft, error
 	}
 	return &result.NewsItem[0], nil
 }
-
 // UpdateDraftThumb 更新已有公众号草稿的封面图（保留原正文及其他字段）
 func (s *WeChatMPService) UpdateDraftThumb(mediaID, thumbMediaID string) error {
 	token, err := s.GetAccessToken()

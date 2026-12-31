@@ -95,7 +95,7 @@ func (h *ConfigHandler) SaveSystemSettings(c *gin.Context) {
 		"llmApiUrl":         "llm_api_url",
 		"llmApiKey":         "llm_api_key",
 		"llmModel":          "llm_model",
-		"imageLlmApiUrl":    "image_llm_api_url",
+		"ttsProvider":       "tts_provider",		"imageLlmApiUrl":    "image_llm_api_url",
 		"imageLlmApiKey":    "image_llm_api_key",
 		"imageLlmModel":     "image_llm_model",
 		"ttsApiUrl":         "tts_api_url",

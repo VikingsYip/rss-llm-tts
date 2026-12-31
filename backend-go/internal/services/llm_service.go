@@ -213,145 +213,6 @@ func (s *LLMService) callLLMAPI(prompt string) (string, error) {
 	return s.callLLMAPIWithSystem(systemPrompt, prompt)
 }
 
-// callLLMAPIWithSystem 使用自定义系统提示词调用LLM API
-func (s *LLMService) callLLMAPIWithSystem(systemPrompt, prompt string) (string, error) {
-	// 每次从数据库动态读取最新配置
-	dbConfigs := s.reloadConfigsFromDB()
-
-	// 优先从数据库配置读取，fallback到.env配置
-	apiURL := dbConfigs["llm_api_url"]
-	apiKey := dbConfigs["llm_api_key"]
-	model := dbConfigs["llm_model"]
-
-	log.Info().Str("api_url", apiURL).Str("model", model).Msg("LLM配置检查（动态读取）")
-
-	// 如果数据库没有配置，使用.env配置
-	if apiURL == "" {
-		apiURL = s.config.LLM.APIURL
-		log.Info().Str("fallback_api_url", apiURL).Msg("使用.env LLM配置")
-	}
-	if apiKey == "" {
-		apiKey = s.config.LLM.APIKey
-	}
-	if model == "" {
-		model = s.config.LLM.Model
-	}
-
-	if apiKey == "" {
-		return "", fmt.Errorf("LLM API Key未配置")
-	}
-
-	// 构建请求
-	reqBody := map[string]interface{}{
-		"model": model,
-		"messages": []map[string]string{
-			{
-				"role": "system",
-				"content": systemPrompt,
-			},
-			{
-				"role": "user",
-				"content": prompt,
-			},
-		},
-		"temperature": 0.7,
-		"max_tokens": 8000,
-		"top_p": 0.9,
-	}
-
-	bodyBytes, err := json.Marshal(reqBody)
-	if err != nil {
-		return "", err
-	}
-
-	// 创建请求
-	req, err := http.NewRequest("POST", apiURL, bytes.NewBuffer(bodyBytes))
-	if err != nil {
-		return "", err
-	}
-
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+apiKey)
-
-	// 设置代理
-	var proxyURL *url.URL
-	if s.config.Proxy.Enabled && s.config.Proxy.URL != "" {
-		proxyURL, _ = url.Parse(s.config.Proxy.URL)
-	}
-
-	// 使用带超时的上下文（与 http.Client 超时保持一致，300秒）
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
-	defer cancel()
-
-	if proxyURL != nil {
-		s.client.Transport = &http.Transport{Proxy: http.ProxyURL(proxyURL)}
-	}
-
-	resp, err := s.client.Do(req.WithContext(ctx))
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-
-	// 解析响应
-	respBody, readErr := io.ReadAll(resp.Body)
-	if readErr != nil {
-		return "", readErr
-	}
-	// 调试：打印实际请求URL、状态码、响应前200字符
-	log.Info().Str("url", req.URL.String()).Int("status", resp.StatusCode).Msg("LLM原始响应调试")
-	fmt.Printf("=== DEBUG LLM 原始响应: url=%s status=%d body=%s ===\n", req.URL.String(), resp.StatusCode, string(respBody[:min(200, len(respBody))]))
-	var respData map[string]interface{}
-	if err := json.Unmarshal(respBody, &respData); err != nil {
-		snippet := string(respBody)
-		if len(snippet) > 300 {
-			snippet = snippet[:300]
-		}
-		return "", fmt.Errorf("LLM响应不是合法JSON (status=%d): %v; body前300字: %s", resp.StatusCode, err, snippet)
-	}
-
-	// 提取内容（兼容 message / delta / text 等多种返回格式）
-	if choices, ok := respData["choices"].([]interface{}); ok && len(choices) > 0 {
-		if choice, ok := choices[0].(map[string]interface{}); ok {
-			// 标准 OpenAI 格式：choices[0].message.content
-			if message, ok := choice["message"].(map[string]interface{}); ok {
-				if content, ok := message["content"].(string); ok && content != "" {
-					return content, nil
-				}
-				// 部分模型把内容放在 reasoning_content / delta
-				if content, ok := message["reasoning_content"].(string); ok && content != "" {
-					return content, nil
-				}
-			}
-			// 流式/兼容格式：choices[0].delta.content
-			if delta, ok := choice["delta"].(map[string]interface{}); ok {
-				if content, ok := delta["content"].(string); ok && content != "" {
-					return content, nil
-				}
-			}
-			// 有些服务直接放在 choice 层：choices[0].text / content
-			if content, ok := choice["text"].(string); ok && content != "" {
-				return content, nil
-			}
-			if content, ok := choice["content"].(string); ok && content != "" {
-				return content, nil
-			}
-		}
-	}
-	// 兜底：响应顶层直接返回 content / message
-	if content, ok := respData["content"].(string); ok && content != "" {
-		return content, nil
-	}
-	if message, ok := respData["message"].(map[string]interface{}); ok {
-		if content, ok := message["content"].(string); ok && content != "" {
-			return content, nil
-		}
-	}
-
-	log.Warn().Str("keys", fmt.Sprint(respData)).Msg("LLM响应结构未知，打印顶层key以便排查")
-	return "", fmt.Errorf("无法从响应中提取内容")
-}
-
 // getDialogueTypeDetails 获取对话类型详情
 func (s *LLMService) getDialogueTypeDetails(dialogueType string) DialogueTypeDetails {
 	detailsMap := map[string]DialogueTypeDetails{
@@ -443,4 +304,192 @@ func (s *LLMService) adjustRounds(rounds []Round, target int, char1, char2 strin
 	}
 
 	return rounds
+}
+
+func extractJSONObject(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	start := strings.Index(trimmed, "{")
+	end := strings.LastIndex(trimmed, "}")
+	if start == -1 || end == -1 || end < start {
+		return ""
+	}
+
+	return strings.TrimSpace(trimmed[start : end+1])
+}
+
+func validateDialogueResult(dialogue *DialogueResult, params DialogueParams) error {
+	if dialogue == nil {
+		return fmt.Errorf("llm returned an empty dialogue result")
+	}
+	if len(dialogue.Rounds) == 0 {
+		return fmt.Errorf("llm returned zero dialogue rounds")
+	}
+
+	for i := range dialogue.Rounds {
+		dialogue.Rounds[i].Speaker = strings.TrimSpace(dialogue.Rounds[i].Speaker)
+		dialogue.Rounds[i].Text = strings.TrimSpace(dialogue.Rounds[i].Text)
+
+		if dialogue.Rounds[i].Speaker == "" {
+			if i%2 == 0 {
+				dialogue.Rounds[i].Speaker = params.Character1
+			} else {
+				dialogue.Rounds[i].Speaker = params.Character2
+			}
+		}
+
+		if dialogue.Rounds[i].Text == "" {
+			return fmt.Errorf("llm returned an empty text for round %d", i+1)
+		}
+	}
+
+	return nil
+}
+
+func truncateForLog(value string, limit int) string {
+	if limit <= 0 || len(value) <= limit {
+		return value
+	}
+	return value[:limit] + "..."
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
+func resolveProxyURL(enabledValue, proxyValue string) *url.URL {
+	if !parseBool(enabledValue) || strings.TrimSpace(proxyValue) == "" {
+		return nil
+	}
+
+	proxyURL, err := url.Parse(strings.TrimSpace(proxyValue))
+	if err != nil {
+		log.Warn().Err(err).Str("proxy", proxyValue).Msg("Invalid proxy URL; ignoring proxy")
+		return nil
+	}
+
+	return proxyURL
+}
+
+func parseBool(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
+const jiafangLLMTimeout = 300 * time.Second
+
+// callLLMAPIWithSystem 供甲方视觉成稿使用：自定义 system prompt、300s 超时与更大输出预算
+func (s *LLMService) callLLMAPIWithSystem(systemPrompt, prompt string) (string, error) {
+	configs := s.loadRuntimeConfigs()
+	apiURL := firstNonEmpty(configs["llm_api_url"], s.config.LLM.APIURL)
+	apiKey := firstNonEmpty(configs["llm_api_key"], s.config.LLM.APIKey)
+	model := firstNonEmpty(configs["llm_model"], s.config.LLM.Model)
+
+	if apiURL == "" {
+		return "", fmt.Errorf("llm api url is not configured")
+	}
+	if apiKey == "" {
+		return "", fmt.Errorf("llm api key is not configured")
+	}
+	if model == "" {
+		return "", fmt.Errorf("llm model is not configured")
+	}
+
+	reqBody := map[string]interface{}{
+		"model": model,
+		"messages": []map[string]string{
+			{"role": "system", "content": systemPrompt},
+			{"role": "user", "content": prompt},
+		},
+		"temperature": 0.7,
+		"max_tokens":  8000,
+		"top_p":       0.9,
+	}
+	bodyBytes, err := json.Marshal(reqBody)
+	if err != nil {
+		return "", err
+	}
+
+	proxyURL := resolveProxyURL(configs["http_proxy_enabled"], configs["http_proxy_url"])
+	client := s.newHTTPClient(proxyURL)
+	client.Timeout = jiafangLLMTimeout
+
+	ctx, cancel := context.WithTimeout(context.Background(), jiafangLLMTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("LLM request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", fmt.Errorf("读取 LLM 响应失败: %w", err)
+	}
+	if resp.StatusCode >= http.StatusBadRequest {
+		return "", fmt.Errorf("LLM API HTTP %d: %s", resp.StatusCode, truncateForLog(string(respBody), 300))
+	}
+
+	log.Info().Int("status", resp.StatusCode).Str("url", apiURL).Msg("LLM原始响应调试")
+
+	var respData map[string]interface{}
+	if err := json.Unmarshal(respBody, &respData); err != nil {
+		return "", fmt.Errorf("LLM响应解析失败(HTTP %d): %w, body=%s", resp.StatusCode, err, truncateForLog(string(respBody), 300))
+	}
+	if errObj, ok := respData["error"].(map[string]interface{}); ok {
+		if msg, ok := errObj["message"].(string); ok && msg != "" {
+			return "", fmt.Errorf("LLM API错误: %s", msg)
+		}
+	}
+
+	choices, ok := respData["choices"].([]interface{})
+	if !ok || len(choices) == 0 {
+		return "", fmt.Errorf("LLM响应中没有 choices")
+	}
+	choice, ok := choices[0].(map[string]interface{})
+	if !ok {
+		return "", fmt.Errorf("LLM响应 choices 格式异常")
+	}
+	msg, ok := choice["message"].(map[string]interface{})
+	if !ok {
+		return "", fmt.Errorf("LLM响应 message 格式异常")
+	}
+	content, _ := msg["content"].(string)
+	content = strings.TrimSpace(content)
+	if content == "" {
+		return "", fmt.Errorf("LLM返回内容为空（finish_reason=%v）", choice["finish_reason"])
+	}
+	return content, nil
+}
+// loadRuntimeConfigs 运行时读取LLM相关配置（数据库优先，失败时降级为空表）
+func (s *LLMService) loadRuntimeConfigs() map[string]string {
+	configs := s.reloadConfigsFromDB()
+	if configs == nil {
+		configs = make(map[string]string)
+	}
+	return configs
+}
+
+// newHTTPClient 构建带可选代理的 HTTP 客户端
+func (s *LLMService) newHTTPClient(proxyURL *url.URL) *http.Client {
+	transport := &http.Transport{}
+	if proxyURL != nil {
+		transport.Proxy = http.ProxyURL(proxyURL)
+	}
+	return &http.Client{Transport: transport, Timeout: jiafangLLMTimeout}
 }

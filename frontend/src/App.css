@@ -97,6 +97,24 @@
   background: linear-gradient(135deg, #5a6fd8 0%, #6a4190 100%);
 }
 
+/* 抽屉层级需高于顶部固定栏，避免头部被遮挡 */
+.ant-drawer {
+  z-index: 1050 !important;
+}
+
+/* 已推送文章详情页固定返回栏（不随页面滚动消失） */
+.published-detail-bar {
+  position: fixed;
+  top: 64px; /* 紧贴顶部固定应用栏下方 */
+  left: 0;
+  right: 0;
+  z-index: 1002;
+  background: #fff;
+  border-bottom: 1px solid #f0f0f0;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  padding: 12px 24px;
+}
+
 /* 移动端抽屉样式 */
 .ant-drawer .ant-drawer-header {
   background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
@@ -139,6 +157,10 @@
   .main-content {
     padding: 16px;
     margin-left: 0 !important;
+  }
+
+  .published-detail-bar {
+    padding: 10px 16px;
   }
   
   .app-header {
@@ -206,6 +228,10 @@
 @media (max-width: 480px) {
   .main-content {
     padding: 12px;
+  }
+
+  .published-detail-bar {
+    padding: 10px 12px;
   }
   
   .app-header {

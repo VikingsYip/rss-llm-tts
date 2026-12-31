@@ -781,8 +781,7 @@ func loadChineseFont(size float64) (font.Face, bool) {
 	candidates := []string{
 		`/usr/share/fonts/truetype/custom/simhei.ttf`,
 		`/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc`,
-		`/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc`,
-		`C:\Windows\Fonts\simhei.ttf`,
+		`/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc`,		`C:\Windows\Fonts\simhei.ttf`,
 		`C:\Windows\Fonts\msyh.ttc`,
 		`C:\Windows\Fonts\msyhbd.ttc`,
 	}
@@ -959,7 +958,6 @@ func (s *JiafangService) RepairDraftCover(mediaID, title string) (string, error)
 	log.Info().Str("mediaId", mediaID).Str("thumbMediaId", thumbMediaID).Str("coverPath", coverPath).Msg("甲方视觉：草稿封面修复成功")
 	return thumbMediaID, nil
 }
-
 // RunDaily 一键运行：生成选题报告，并按优先级自动推送成稿到公众号草稿箱
 func (s *JiafangService) RunDaily(hours int, autoPublish bool, minPriority string) (*models.JiafangReport, []map[string]interface{}, error) {
 	report, err := s.GenerateReport(nil, hours)

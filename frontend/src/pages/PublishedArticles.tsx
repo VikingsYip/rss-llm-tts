@@ -4,8 +4,7 @@ import {
   Alert, Spin, Empty, Divider,
 } from 'antd';
 import {
-  EyeOutlined, ReloadOutlined, SyncOutlined, SearchOutlined,
-} from '@ant-design/icons';
+  EyeOutlined, ReloadOutlined, SyncOutlined, SearchOutlined,} from '@ant-design/icons';
 
 const { Title, Text } = Typography;
 
@@ -25,7 +24,6 @@ const PublishedArticles = () => {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
-
   const fetchArticles = async () => {
     setLoading(true);
     try {
@@ -49,8 +47,7 @@ const PublishedArticles = () => {
   }, []);
 
   const openDetail = async (id) => {
-    setDrawerOpen(true);
-    setDetailLoading(true);
+    setDrawerOpen(true);    setDetailLoading(true);
     setDetail(null);
     try {
       const res = await fetch(`/api/jiafang/pushed/${id}`);
@@ -76,8 +73,7 @@ const PublishedArticles = () => {
       if (data.success) {
         message.success('正文已从微信草稿箱同步');
         fetchArticles();
-        if (drawerOpen && detail && detail.id === id) {
-          setDetail(data.article);
+        if (drawerOpen && detail && detail.id === id) {          setDetail(data.article);
         }
       } else {
         message.error(`同步失败：${data.error || '未知错误'}`);
@@ -102,8 +98,7 @@ const PublishedArticles = () => {
           message.success(`同步完成：共 ${data.synced} 篇`);
         }
         fetchArticles();
-        if (drawerOpen && detail) openDetail(detail.id);
-      } else {
+        if (drawerOpen && detail) openDetail(detail.id);      } else {
         message.error(data.error || '批量同步失败');
       }
     } catch (e) {
@@ -215,15 +210,13 @@ const PublishedArticles = () => {
             placeholder="搜索成稿标题 / 原始素材 / media_id"
             style={{ width: 320 }}
             value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-          />
+            onChange={(e) => setKeyword(e.target.value)}          />
           <Select
             style={{ width: 150 }}
             placeholder="全部形态"
             allowClear
             value={formFilter || undefined}
-            onChange={(v) => setFormFilter(v || '')}
-            options={[
+            onChange={(v) => setFormFilter(v || '')}            options={[
               { value: '公众号长文', label: '公众号长文' },
               { value: '单人口播', label: '单人口播' },
               { value: '对话稿', label: '对话稿' },
@@ -237,8 +230,7 @@ const PublishedArticles = () => {
           rowKey="id"
           loading={loading}
           size="small"
-          pagination={{ pageSize: 15, showSizeChanger: true }}
-          scroll={{ x: 1000 }}
+          pagination={{ pageSize: 15, showSizeChanger: true }}          scroll={{ x: 1000 }}
           locale={{ emptyText: <Empty description="暂无已推送的公众号文章" /> }}
         />
       </Card>
@@ -298,8 +290,7 @@ const PublishedArticles = () => {
         ) : (
           <Empty description="未找到文章" />
         )}
-      </Drawer>
-    </div>
+      </Drawer>    </div>
   );
 };
 

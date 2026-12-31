@@ -107,6 +107,8 @@ func main() {
 	r.GET("/auth/verify", authHandler.Verify)
 
 	// API路由
+	// nginx auth_request 内部校验端点
+	r.GET("/auth/verify", authHandler.Verify)
 	api := r.Group("/api")
 	{
 		// 认证路由（放行：验证码、登录、登出、登录状态）
@@ -201,8 +203,7 @@ func main() {
 			config.POST("/test/llm", configHandler.TestLLM)
 			config.POST("/test/image-llm", configHandler.TestImageLLM)
 			config.POST("/test/tts", configHandler.TestTTS)
-			config.POST("/test/proxy", configHandler.TestProxy)
-		}
+			config.POST("/test/proxy", configHandler.TestProxy)		}
 
 		// 微信公众号配置
 		wechat := api.Group("/wechat-mp")
@@ -210,9 +211,10 @@ func main() {
 			wechat.GET("/config", wechatMPHandler.GetConfig)
 			wechat.POST("/config", wechatMPHandler.SaveConfig)
 			wechat.POST("/test", wechatMPHandler.TestSend)
-			wechat.POST("/test-token", wechatMPHandler.TestToken)
-			wechat.POST("/dialogue/:id/push", wechatMPHandler.PushDialogueToDraft)
-		}
+			wechat.POST("/dialogue/:id/push", wechatMPHandler.PushDialogueAsText)
+			wechat.POST("/dialogue/:id/draft", wechatMPHandler.PushDialogueToDraft)
+			wechat.POST("/drafts/article", wechatMPHandler.CreateArticleDraft)
+			wechat.POST("/test-token", wechatMPHandler.TestToken)		}
 
 		// 每日定时任务配置
 		dailyTask := api.Group("/daily-task")
