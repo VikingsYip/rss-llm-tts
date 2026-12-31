@@ -3,6 +3,7 @@ package handlers
 import (
 	"fmt"
 	"net"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -170,6 +171,24 @@ func (h *OpenAPIHandler) GetArticle(c *gin.Context) {
 	if err := h.db.First(&entry, id).Error; err != nil {
 		h.logCall(c, 404)
 		c.JSON(404, gin.H{"success": false, "error": "文章不存在"})
+		return
+	}
+	if strings.TrimSpace(c.Query("format")) == "markdown" {
+		h.logCall(c, 200)
+		c.JSON(200, gin.H{
+			"success": true,
+			"format":  "markdown",
+			"article": gin.H{
+				"id":         entry.ID,
+				"title":      entry.Title,
+				"sourceTitle": entry.SourceTitle,
+				"digest":     entry.Digest,
+				"form":       entry.Form,
+				"pushedAt":   entry.PushedAt,
+				"mediaId":    entry.MediaID,
+				"content":    htmlToMarkdown(entry.Content),
+			},
+		})
 		return
 	}
 	h.logCall(c, 200)
@@ -341,10 +360,11 @@ func (h *OpenAPIHandler) OpenAPISpec(c *gin.Context) {
     "/articles/{id}": {
       "get": {
         "tags": ["articles"],
-        "summary": "单篇文章详情，含完整正文 HTML",
+        "summary": "单篇文章详情，含完整正文（默认 HTML；format=markdown 返回 Markdown，图片用 ![](url) 语法）",
         "parameters": [
           {"$ref": "#/components/parameters/AgentName"},
-          {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}},
+          {"name": "format", "in": "query", "schema": {"type": "string", "enum": ["html", "markdown"], "default": "html"}, "description": "正文格式：markdown 时图片输出为 ![](url)，Agent/渲染器兼容性更好"}
         ],
         "responses": {"200": {"description": "OK"}, "404": {"description": "文章不存在"}}
       }
@@ -409,4 +429,47 @@ func stripHTMLTags(s string) string {
 		}
 	}
 	return strings.TrimSpace(b.String())
+}
+
+// htmlToMarkdown 将公众号正文 HTML 转换为 Markdown（图片用 ![alt](url) 语法）
+func htmlToMarkdown(htmlStr string) string {
+	s := htmlStr
+	// <img src="..." alt="..."> → ![alt](src)
+	s = regexp.MustCompile(`<img[^>]*src="([^"]+)"[^>]*>`).ReplaceAllStringFunc(s, func(m string) string {
+		src := regexp.MustCompile(`src="([^"]+)"`).FindStringSubmatch(m)
+		alt := regexp.MustCompile(`alt="([^"]*)"`).FindStringSubmatch(m)
+		if len(src) < 2 {
+			return m
+		}
+		altText := ""
+		if len(alt) >= 2 {
+			altText = alt[1]
+		}
+		return fmt.Sprintf("![%s](%s)", altText, src[1])
+	})
+	// 标题
+	s = regexp.MustCompile(`(?i)<h1[^>]*>(.*?)</h1>`).ReplaceAllString(s, "# $1\n\n")
+	s = regexp.MustCompile(`(?i)<h2[^>]*>(.*?)</h2>`).ReplaceAllString(s, "## $1\n\n")
+	s = regexp.MustCompile(`(?i)<h3[^>]*>(.*?)</h3>`).ReplaceAllString(s, "### $1\n\n")
+	// 粗体/斜体
+	s = regexp.MustCompile(`(?i)<(?:strong|b)[^>]*>(.*?)</(?:strong|b)>`).ReplaceAllString(s, "**$1**")
+	s = regexp.MustCompile(`(?i)<(?:em|i)[^>]*>(.*?)</(?:em|i)>`).ReplaceAllString(s, "*$1*")
+	// 块引用
+	s = regexp.MustCompile(`(?is)<blockquote[^>]*>(.*?)</blockquote>`).ReplaceAllString(s, "> $1\n\n")
+	// 列表
+	s = regexp.MustCompile(`(?i)<li[^>]*>(.*?)</li>`).ReplaceAllString(s, "- $1\n")
+	// <hr>
+	s = regexp.MustCompile(`(?i)<hr[^>]*/?>`).ReplaceAllString(s, "\n---\n\n")
+	// 段落与换行
+	s = regexp.MustCompile(`(?i)</p>`).ReplaceAllString(s, "\n\n")
+	s = regexp.MustCompile(`(?i)<br\s*/?>`).ReplaceAllString(s, "\n")
+	// 去掉剩余标签（保留标签间文字）
+	s = regexp.MustCompile(`(?s)<style[^>]*>.*?</style>`).ReplaceAllString(s, "")
+	s = regexp.MustCompile(`(?s)<script[^>]*>.*?</script>`).ReplaceAllString(s, "")
+	s = regexp.MustCompile(`<[^>]+>`).ReplaceAllString(s, "")
+	// HTML 实体
+	s = strings.NewReplacer("&nbsp;", " ", "&amp;", "&", "&lt;", "<", "&gt;", ">", "&quot;", `"`, "&#39;", "'").Replace(s)
+	// 压缩3+连续空行
+	s = regexp.MustCompile(`\n{3,}`).ReplaceAllString(s, "\n\n")
+	return strings.TrimSpace(s)
 }

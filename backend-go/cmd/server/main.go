@@ -107,8 +107,6 @@ func main() {
 	r.GET("/auth/verify", authHandler.Verify)
 
 	// API路由
-	// nginx auth_request 内部校验端点
-	r.GET("/auth/verify", authHandler.Verify)
 	api := r.Group("/api")
 	{
 		// 认证路由（放行：验证码、登录、登出、登录状态）
