@@ -15,6 +15,7 @@ import JobScheduler from './pages/JobScheduler';
 import DailyTaskLogs from './pages/DailyTaskLogs';
 import JiafangReport from './pages/JiafangReport.tsx';
 import PublishedArticles from './pages/PublishedArticles.tsx';
+import ApiCallLogs from './pages/ApiCallLogs.tsx';
 import './App.css';
 
 const { Content } = Layout;
@@ -75,6 +76,7 @@ function App() {
               <Route path="/daily-task-logs" element={<DailyTaskLogs />} />
               <Route path="/jiafang-report" element={<JiafangReport />} />
               <Route path="/published-articles" element={<PublishedArticles />} />
+              <Route path="/api-call-logs" element={<ApiCallLogs />} />
               <Route path="/dialogues" element={<Dialogues />} />
               <Route path="/dialogues/:id" element={<DialogueDetail />} />
               <Route path="/settings" element={<Settings />} />

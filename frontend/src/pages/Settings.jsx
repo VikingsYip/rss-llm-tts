@@ -264,7 +264,8 @@ const Settings = () => {
     }
   };
 
-  // 重置为默认值  const handleReset = async () => {
+  // 重置为默认值
+  const handleReset = async () => {
     try {
       const response = await fetch('/api/config/reset', {
         method: 'POST',

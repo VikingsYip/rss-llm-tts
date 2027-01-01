@@ -235,7 +235,14 @@ func main() {
 			jiafang.GET("/pushed", jiafangHandler.ListPushedArticles)
 			jiafang.POST("/pushed/sync-all", jiafangHandler.SyncAllPushedArticles)
 			jiafang.GET("/pushed/:id", jiafangHandler.GetPushedArticle)
-			jiafang.POST("/pushed/:id/sync", jiafangHandler.SyncPushedArticle)
+			
+
+		// 开放API调用记录（管理后台用，需登录）
+		openapiAdmin := api.Group("/openapi")
+		{
+			openapiAdmin.GET("/calls", openAPIHandler.ListCallLogs)
+			openapiAdmin.GET("/stats/calls", openAPIHandler.CallStats)
+		}
 		}
 	}
 

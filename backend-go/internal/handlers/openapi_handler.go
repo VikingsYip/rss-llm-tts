@@ -3,6 +3,7 @@ package handlers
 import (
 	"fmt"
 	"net"
+	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
@@ -472,4 +473,21 @@ func htmlToMarkdown(htmlStr string) string {
 	// 压缩3+连续空行
 	s = regexp.MustCompile(`\n{3,}`).ReplaceAllString(s, "\n\n")
 	return strings.TrimSpace(s)
+}
+
+// ListCallLogs GET /api/openapi/calls?limit=200 — 管理后台查看调用明细（需登录）
+func (h *OpenAPIHandler) ListCallLogs(c *gin.Context) {
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "200"))
+	if limit <= 0 || limit > 1000 {
+		limit = 200
+	}
+	logs := make([]models.OpenAPICallLog, 0, limit)
+	if err := h.db.Order("createdAt DESC").Limit(limit).Find(&logs).Error; err != nil {
+		Error(c, http.StatusInternalServerError, "查询调用记录失败: "+err.Error())
+		return
+	}
+	Success(c, gin.H{
+		"count": len(logs),
+		"logs":  logs,
+	})
 }

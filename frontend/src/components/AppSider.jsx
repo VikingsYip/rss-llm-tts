@@ -11,8 +11,7 @@ import {
   ScheduleOutlined,
   ClockCircleOutlined,
   BulbOutlined,
-  FileDoneOutlined,
-} from '@ant-design/icons';
+  FileDoneOutlined, ApiOutlined } from '@ant-design/icons';
 
 const { Sider } = Layout;
 
@@ -55,6 +54,11 @@ const AppSider = ({ collapsed, isMobile, onClose }) => {
       key: '/published-articles',
       icon: <FileDoneOutlined />,
       label: '已推送文章',
+    },
+    {
+      key: '/api-call-logs',
+      icon: <ApiOutlined />,
+      label: 'API调用记录',
     },
     {
       key: '/category-stats',
