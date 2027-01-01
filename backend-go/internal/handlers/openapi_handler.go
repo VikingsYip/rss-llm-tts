@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/raciel/rss-llm-tts/internal/models"
+	"github.com/raciel/rss-llm-tts/internal/services"
 	"gorm.io/gorm"
 )
 
@@ -282,6 +283,7 @@ func (h *OpenAPIHandler) CallStats(c *gin.Context) {
 		LastIP    string    `gorm:"column:lastIP" json:"lastIP"`
 		LastCall  time.Time `gorm:"column:lastCall" json:"lastCall"`
 	}
+	// 前端展示时由 handler 补充国家字段（lastCountry）
 	agents := make([]byAgent, 0)
 	h.db.Model(&models.OpenAPICallLog{}).
 		Select("agentName, COUNT(*) as calls, MAX(ip) as lastIP, MAX(createdAt) as lastCall").
@@ -309,13 +311,38 @@ func (h *OpenAPIHandler) CallStats(c *gin.Context) {
 	recent := make([]models.OpenAPICallLog, 0, 50)
 	h.db.Where("createdAt >= ?", since).Order("createdAt DESC").Limit(50).Find(&recent)
 
+	// 为 Agent/IP 统计补充国家归属
+	agentItems := make([]gin.H, 0, len(agents))
+	for _, a := range agents {
+		iso, country := services.CountryByIP(a.LastIP)
+		agentItems = append(agentItems, gin.H{
+			"agentName":   a.AgentName,
+			"calls":       a.Calls,
+			"lastIP":      a.LastIP,
+			"lastCountry": country,
+			"lastCountryIso": iso,
+			"lastCall":    a.LastCall,
+		})
+	}
+	ipItems := make([]gin.H, 0, len(ips))
+	for _, i := range ips {
+		iso, country := services.CountryByIP(i.IP)
+		ipItems = append(ipItems, gin.H{
+			"ip":          i.IP,
+			"calls":       i.Calls,
+			"country":     country,
+			"countryIso":  iso,
+			"lastCall":    i.LastCall,
+		})
+	}
+
 	h.logCall(c, 200)
 	c.JSON(200, gin.H{
 		"success":    true,
 		"days":       days,
 		"totalCalls": total,
-		"byAgent":    agents,
-		"byIP":       ips,
+		"byAgent":    agentItems,
+		"byIP":       ipItems,
 		"byDay":      days2,
 		"recent":     recent,
 	})
@@ -486,8 +513,23 @@ func (h *OpenAPIHandler) ListCallLogs(c *gin.Context) {
 		Error(c, http.StatusInternalServerError, "查询调用记录失败: "+err.Error())
 		return
 	}
+	items := make([]gin.H, 0, len(logs))
+	for _, l := range logs {
+		iso, country := services.CountryByIP(l.IP)
+		items = append(items, gin.H{
+			"id":        l.ID,
+			"agentName": l.AgentName,
+			"ip":        l.IP,
+			"country":   country,
+			"countryIso": iso,
+			"endpoint":  l.Endpoint,
+			"method":    l.Method,
+			"status":    l.Status,
+			"createdAt": l.CreatedAt,
+		})
+	}
 	Success(c, gin.H{
-		"count": len(logs),
-		"logs":  logs,
+		"count": len(items),
+		"logs":  items,
 	})
 }

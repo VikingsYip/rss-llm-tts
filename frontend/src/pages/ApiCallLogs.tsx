@@ -12,6 +12,8 @@ interface CallLog {
   id: number;
   agentName: string;
   ip: string;
+  country?: string;
+  countryIso?: string;
   endpoint: string;
   method: string;
   status: number;
@@ -22,6 +24,8 @@ interface AgentStat {
   agentName: string;
   calls: number;
   lastIP: string;
+  lastCountry?: string;
+  lastCountryIso?: string;
   lastCall: string;
 }
 
@@ -31,6 +35,12 @@ interface DayStat {
 }
 
 const API_BASE = '/api/openapi';
+
+// ISO 代码转国旗 emoji
+const flagEmoji = (iso?: string) => {
+  if (!iso || iso.length !== 2) return '🌐';
+  return String.fromCodePoint(...iso.toUpperCase().split('').map((c) => 127397 + c.charCodeAt(0)));
+};
 
 const ApiCallLogs: React.FC = () => {
   const [loading, setLoading] = useState(false);
@@ -97,6 +107,15 @@ const ApiCallLogs: React.FC = () => {
       ),
     },
     {
+      title: '国家',
+      dataIndex: 'country',
+      key: 'country',
+      width: 130,
+      render: (country: string, record: CallLog) => (
+        <span>{flagEmoji(record.countryIso)} {country || '未知'}</span>
+      ),
+    },
+    {
       title: '接口',
       dataIndex: 'endpoint',
       key: 'endpoint',
@@ -120,6 +139,14 @@ const ApiCallLogs: React.FC = () => {
     },
     { title: '调用次数', dataIndex: 'calls', key: 'calls', sorter: (a: any, b: any) => a.calls - b.calls },
     { title: '最近 IP', dataIndex: 'lastIP', key: 'lastIP' },
+    {
+      title: '国家',
+      dataIndex: 'lastCountry',
+      key: 'lastCountry',
+      render: (country: string, record: AgentStat) => (
+        <span>{flagEmoji(record.lastCountryIso)} {country || '未知'}</span>
+      ),
+    },
     {
       title: '最近调用',
       dataIndex: 'lastCall',
